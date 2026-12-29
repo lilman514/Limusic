@@ -20,6 +20,34 @@ QVector3D sample(const Pixels &pixels, float x, float y) {
          + (pixels[ny * Size + ix] * (1 - fx) + pixels[ny * Size + nx] * fx) * fy;
 }
 }
+QColor KawarpArtwork::accent(const QImage &frame) {
+    if (frame.isNull()) return Qt::transparent;
+    const auto sample = frame.scaled(40, 40, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                             .convertToFormat(QImage::Format_RGB32);
+    // Weight colored areas so letterboxing and white highlights don't wash out the hue.
+    QVector3D sum;
+    float weight = 0.f;
+    for (int y = 0; y < sample.height(); ++y) {
+        const auto *row = reinterpret_cast<const QRgb *>(sample.constScanLine(y));
+        for (int x = 0; x < sample.width(); ++x) {
+            const float r = qRed(row[x])/255.f, g = qGreen(row[x])/255.f, b = qBlue(row[x])/255.f;
+            const float high = std::max({r,g,b});
+            const float w = std::max(0.f, high - std::min({r,g,b}) - .025f) * high;
+            sum += QVector3D(r,g,b) * w;
+            weight += w;
+        }
+    }
+    if (weight < 1.f) return QColor(240,238,231);
+    sum /= weight;
+    const auto hue = QColor::fromRgbF(sum.x(),sum.y(),sum.z()).toHsl();
+    if (hue.hslSaturationF() < .06f || hue.hslHueF() < 0.f) return QColor(240,238,231);
+    const float saturation = std::clamp(hue.hslSaturationF()*1.45f, .48f, .92f);
+    const auto vivid = QColor::fromHslF(hue.hslHueF(), saturation, .5f);
+    const float luma = .2126f*vivid.redF()+.7152f*vivid.greenF()+.0722f*vivid.blueF();
+    const float light = std::clamp(.81f-.25f*luma, .64f, .80f);
+    return QColor::fromHslF(hue.hslHueF(), saturation, light).toRgb();
+}
+
 QImage KawarpArtwork::prepare(const QImage &source) {
     if (source.isNull()) return {};
     const QImage small = source.scaled(Size, Size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)

@@ -5,6 +5,7 @@
 #include <QImage>
 
 namespace KawarpArtwork {
+QColor accent(const QImage &frame);
 QImage prepare(const QImage &source);
 QImage crossfade(const QImage &previous, const QImage &next, float blend);
 }

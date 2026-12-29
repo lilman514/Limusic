@@ -142,6 +142,7 @@ qml_sources = [
   'app/qml/components/player/LyricsLine.qml',
   'app/qml/components/player/TransitionArtwork.qml',
   'app/qml/components/player/CanvasStageWash.qml',
+  'app/qml/components/player/CoverGlow.qml',
   'app/qml/components/player/MixSwapText.qml',
   'app/qml/components/player/FullscreenPlayer.qml',
   'app/qml/components/settings/CrossfadeMode.qml',

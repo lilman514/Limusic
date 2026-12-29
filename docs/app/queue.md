@@ -65,7 +65,7 @@ Click the song in the queue panel.
 
 Hover over the queue to reveal the dotted grips. Drag a grip to move its song. The preview shows its new position. Hold it near the top or bottom to scroll, or press Escape to cancel. With the grip focused, use **Alt+Up** and **Alt+Down**.
 
-Moving a song to the front, choosing **Play next**, selecting **Mix order** or restoring the original order updates the next transition. Check the [mix time](crossfade.md#check-the-next-transition-on-windows) in the queue. While two songs are already mixing, **Play next** puts your pick immediately after the incoming song.
+Moving a song to the front, choosing **Play next**, selecting **Reorder** or restoring the original order updates the next transition. Check the [mix time](crossfade.md#check-the-next-transition-on-windows) in the queue. While two songs are already mixing, **Play next** puts your pick immediately after the incoming song.
 
 ## Remove one song from the queue
 
@@ -81,15 +81,15 @@ Use the **Autoplay** switch at the bottom of the queue panel. Its caption reads 
 
 The same setting is in Settings, Playback, Autoplay. Autoplay is on by default. An empty queue with Autoplay on shows "Autoplay will keep things going."
 
-## Sort the queue with Mix order
+## Sort the queue for Auto Mix
 
-Play a song and add at least two upcoming songs. Select **Mix order** to check up to 50 upcoming songs for compatible transitions. Limusic keeps the current song playing, preserves repeated entries and leaves later songs in place. A successful sort on a supported track turns on [Auto Mix](crossfade.md#turn-on-auto-mix). To keep your playlist order, use **Auto Mix** on its own.
+Play a song and add at least two upcoming songs. Select **Reorder** to check up to 50 upcoming songs for compatible transitions. Limusic keeps the current song playing, preserves repeated entries and leaves later songs in place. A successful sort on a supported track turns on [Auto Mix](crossfade.md#turn-on-auto-mix). To keep your playlist order, use **Auto Mix** on its own.
 
 Analysis can use local files or download audio at your playback quality. Songs that cannot be analyzed keep their positions. If there are no suitable transitions, the queue stays in its original order.
 
-## Cancel Mix order
+## Cancel a queue reorder
 
-Click the progress button to cancel. Editing the songs being checked can also stop the sort.
+Click the progress button to cancel while Limusic checks the mix order. Editing the songs being checked can also stop the sort.
 
 ## Restore the original order
 

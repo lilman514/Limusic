@@ -220,7 +220,7 @@ static bool verifyQueueMixControl(QQmlEngine &engine) {
   if (item()) return false;
   playback.insert("bestMixSorted", false);
   playback.insert("crossfadeEnabled", true);
-  return item() && item()->property("text") == "Mix order";
+  return item() && item()->property("text") == "Reorder";
 }
 
 #include "dj_dialog_checks.h"
@@ -444,7 +444,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   if (!verifyQueueMixControl(engine)) {
-    output << "Queue DJ playlist badge or Mix order control failed.\n";
+    output << "Queue DJ playlist badge or Reorder control failed.\n";
     return 1;
   }
   if (!verifyDjPlaylist(engine, output)) {

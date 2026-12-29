@@ -178,11 +178,17 @@ private slots:
         index.setChunks(DocsIndex::chunksOf(library));
         QVERIFY(index.ready());
 
-        QFile file(QStringLiteral(ORCHARD_TEST_DATA_DIR "/docs_questions.json"));
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        const QJsonObject data = QJsonDocument::fromJson(file.readAll()).object();
-        const QJsonArray questions = data.value("questions").toArray();
-        const QJsonArray unrelated = data.value("unrelated").toArray();
+        QJsonArray questions, unrelated;
+        for (const auto *name : {"docs_questions.json", "docs_playback_questions.json"}) {
+            QFile file(QStringLiteral(ORCHARD_TEST_DATA_DIR "/") + QString::fromLatin1(name));
+            QVERIFY2(file.open(QIODevice::ReadOnly), name);
+            const QJsonObject data = QJsonDocument::fromJson(file.readAll()).object();
+            QVERIFY2(!data.value("questions").toArray().isEmpty(), name);
+            for (const auto &question : data.value("questions").toArray())
+                questions.append(question);
+            for (const auto &text : data.value("unrelated").toArray())
+                unrelated.append(text);
+        }
         QVERIFY(questions.size() >= 60);
 
         int top1 = 0;

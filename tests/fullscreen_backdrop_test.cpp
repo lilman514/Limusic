@@ -103,14 +103,19 @@ private slots:
     QTRY_VERIFY(backdrop.m_live && backdrop.m_next.pixelColor(64, 64).green() > 160);
     QCOMPARE(backdrop.m_previous, still);
     const auto green = backdrop.m_next;
+    const QColor greenAccent = backdrop.motionAccent();
+    QVERIFY(greenAccent.green() > greenAccent.red() + 60 && greenAccent.green() > greenAccent.blue() + 60);
     QTRY_VERIFY(backdrop.m_blend > 0 && backdrop.m_blend < 1);
     push(sink, Qt::blue, 7000000);
     QTRY_VERIFY(backdrop.m_next.pixelColor(64, 64).blue() > 160);
     const auto blue = backdrop.m_next;
+    const QColor blueAccent = backdrop.motionAccent();
+    QVERIFY(blueAccent.blue() > blueAccent.red() + 60 && blueAccent.blue() > blueAccent.green() + 60);
     QVERIFY(backdrop.m_previous != blue);
     push(sink, Qt::green, 0);
     QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, green, 2000);
 
+    QCOMPARE(backdrop.motionAccent(), greenAccent);
     backdrop.setRunning(false);
     push(sink, Qt::blue, 200000);
     QVERIFY(!backdrop.m_sampleTimer.isActive());
@@ -124,12 +129,19 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, green, 2000);
     backdrop.setThrottled(true);
     QVERIFY(!backdrop.m_sampleTimer.isActive());
+    backdrop.setWatchAccent(true);
+    push(sink, Qt::blue, 900000);
+    QTRY_COMPARE_WITH_TIMEOUT(backdrop.motionAccent(), blueAccent, 2000);
+    QCOMPARE(backdrop.m_next, green);
     backdrop.setThrottled(false);
+    QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, blue, 2000);
+    backdrop.setWatchAccent(false);
 
     push(sink, Qt::blue, 1000000);
     backdrop.sampleMotion();
     backdrop.setMotionSink(nullptr);
     QTRY_VERIFY(!backdrop.m_busy);
+    QCOMPARE(backdrop.motionAccent().alpha(), 0);
     QCOMPARE(backdrop.m_next, still);
     {
       QVideoSink other;
@@ -146,6 +158,73 @@ private slots:
     QVERIFY(!backdrop.m_sampleTimer.isActive());
   }
 
+  void visibleCoverCanTintControlsWithTheWarpOff() {
+    QQuickItem host;
+    KawarpBackground backdrop(&host);
+    backdrop.setVisible(false);
+    QVideoSink sink;
+    QImage image(64, 64, QImage::Format_RGB32);
+    image.fill(QColor("#001340"));
+    sink.setVideoFrame(QVideoFrame(image));
+    backdrop.setMotionSink(&sink);
+    QVERIFY(!backdrop.m_sampleTimer.isActive());
+    backdrop.setWatchAccent(true);
+    QTRY_VERIFY_WITH_TIMEOUT(backdrop.motionAccent().blue() > 200, 2000);
+    QVERIFY(backdrop.motionAccent().lightnessF() > .65f);
+    QVERIFY(!backdrop.animating() && !backdrop.ready());
+    sink.setVideoFrame({});
+    QTRY_COMPARE_WITH_TIMEOUT(backdrop.motionAccent().alpha(), 0, 2000);
+    backdrop.setWatchAccent(false);
+    QVERIFY(!backdrop.m_sampleTimer.isActive());
+  }
+
+  void coverGlowUsesOnlyTheDisplayedLoop() {
+    QQmlEngine engine;
+    QQmlPropertyMap windowState;
+    windowState.insert("idle", false);
+    engine.rootContext()->setContextProperty("OrchardWindowState", &windowState);
+    QQmlComponent component(&engine);
+    component.setData(R"(
+      import QtQuick
+      Item {
+        width: 360; height: 360
+        Rectangle {
+          id: video
+          objectName: "testCover"
+          property bool live: false
+          width: 180; height: 180
+          color: "dodgerblue"
+        }
+        CoverGlow {
+          objectName: "glow"
+          anchors.fill: parent
+          motionCover: video
+        }
+      })", QUrl::fromLocalFile(QStringLiteral(ORCHARD_SOURCE_DIR "/app/qml/components/player/glow-test.qml")));
+    QScopedPointer<QObject> root(component.create());
+    QVERIFY2(root, qPrintable(component.errorString()));
+    auto *cover = root->findChild<QQuickItem *>("testCover");
+    auto *glow = root->findChild<QQuickItem *>("glow");
+    auto *light = root->findChild<QQuickItem *>("coverLightFrame");
+    QVERIFY(cover && glow && light);
+    const auto source = [&] { return light->property("sourceItem").value<QQuickItem *>(); };
+    QVERIFY(!source());
+    cover->setProperty("live", true);
+    QCOMPARE(source(), cover);
+    QVERIFY(light->property("live").toBool() && !light->property("hideSource").toBool());
+    glow->setProperty("motionOpacity", .5);
+    QCOMPARE(light->opacity(), .5);
+    glow->setProperty("motionOpacity", 0.);
+    QVERIFY(!source());
+    glow->setProperty("motionOpacity", 1.);
+    QCOMPARE(source(), cover);
+    glow->setVisible(false);
+    QVERIFY(!source());
+    glow->setVisible(true);
+    cover->setProperty("live", false);
+    QVERIFY(!source());
+  }
+
   void preservesFallbackAnimationState() {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -159,6 +238,7 @@ private slots:
     engine.rootContext()->setContextProperty(QStringLiteral("OrchardAppearance"), &appearance);
     QQmlPropertyMap windowState;
     windowState.insert(QStringLiteral("idle"), false);
+    windowState.insert(QStringLiteral("artworkIdle"), false);
     engine.rootContext()->setContextProperty(QStringLiteral("OrchardWindowState"), &windowState);
     QQmlComponent component(&engine);
     const QByteArray qml = QByteArrayLiteral("import QtQuick\nimport \"")
@@ -187,6 +267,21 @@ private slots:
     root->setProperty("reveal", 1.0);
     QVERIFY(!loader->property("active").toBool());
     QCOMPARE(root->property("fallbackRotation").toDouble(), 137.0);
+    QVideoSink sink;
+    const auto accent = [&] { return root->property("motionAccent").value<QColor>(); };
+    root->setProperty("warpRunning", true);
+    root->setProperty("warpThrottled", true);
+    root->setProperty("playing", true);
+    artwork.fill(Qt::green);
+    sink.setVideoFrame(QVideoFrame(artwork));
+    root->setProperty("motionSink", QVariant::fromValue<QObject *>(&sink));
+    QTRY_VERIFY_WITH_TIMEOUT(accent().green() > accent().red() + 60, 2000);
+    artwork.fill(Qt::blue);
+    sink.setVideoFrame(QVideoFrame(artwork));
+    QTRY_VERIFY_WITH_TIMEOUT(accent().blue() > accent().green() + 60, 2000);
+    root->setProperty("motionSink", QVariant::fromValue<QObject *>(nullptr));
+    QCOMPARE(accent().alpha(), 0);
+    root->setProperty("playing", false);
     root->setProperty("thumbnail", QUrl());
     QTRY_VERIFY_WITH_TIMEOUT(loader->property("active").toBool(), 2000);
     QVERIFY(loader->property("item").value<QObject *>());

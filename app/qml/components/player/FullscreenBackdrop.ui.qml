@@ -28,6 +28,7 @@ Item {
     property color inkColor: "#0b0d0a"
     property url thumbnail: ""
     property QtObject motionSink: null
+    readonly property alias motionAccent: warp.displayAccent
     // 0 closed, 1 open.
     property real reveal: 1
     // Solo (0) to side-by-side (1) layout; darkens the lyrics edge.
@@ -98,6 +99,7 @@ Item {
         anchors.fill: parent
         source: backdrop.visible ? backdrop.thumbnail : ""
         motionSink: backdrop.motionSink
+        watchAccent: backdrop.playing && backdrop.visible && !OrchardWindowState.artworkIdle
         running: backdrop.warpRunning
         throttled: backdrop.warpThrottled
         speed: backdrop.warpSpeed

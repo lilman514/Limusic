@@ -4,7 +4,7 @@ A 128 BPM song with a lead vocal over its last eight bars can fit over drums at 
 
 ## Ordering and playback
 
-**Auto Mix** works on the current song and its actual successor. **Mix order** optionally checks up to 50 upcoming songs. A [live session](LIMUSIC-DJ-SESSIONS.md) can also look for new songs. These features share the Windows worker in [experiments/mix](../experiments/mix/README.md).
+**Auto Mix** works on the current song and the next one in the queue. **Reorder** checks up to 50 upcoming songs for compatible transitions. A [live session](LIMUSIC-DJ-SESSIONS.md) can also look for new songs. These features share the Windows worker in [experiments/mix](../experiments/mix/README.md).
 
 For ordering, the worker measures available recordings and returns directed links. A usable exit from A into B says nothing about B into A. The search looks for at least eight aligned beats, at least six seconds from the mix start to the end of the outgoing recording, and at least three seconds after the handoff. It also weighs drum similarity and energy through the incoming section when available. The [queue planner](../app/src/playback/dj_beat_order.h) can keep several possible sequences under consideration.
 

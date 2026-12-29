@@ -33,6 +33,8 @@ class KawarpBackground : public QQuickItem {
     QML_ELEMENT
     Q_PROPERTY(QUrl source READ source WRITE setSource NOTIFY sourceChanged)
     Q_PROPERTY(QObject *motionSink READ motionSink WRITE setMotionSink NOTIFY motionSinkChanged)
+    Q_PROPERTY(QColor motionAccent READ motionAccent NOTIFY motionAccentChanged)
+    Q_PROPERTY(bool watchAccent READ watchAccent WRITE setWatchAccent NOTIFY watchAccentChanged)
     Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)
     Q_PROPERTY(bool throttled READ throttled WRITE setThrottled NOTIFY throttledChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
@@ -45,6 +47,8 @@ public:
     explicit KawarpBackground(QQuickItem *parent = nullptr);
     QUrl source() const { return m_source; }
     QObject *motionSink() const;
+    QColor motionAccent() const { return m_motionAccent; }
+    bool watchAccent() const { return m_watchAccent; }
     bool running() const { return m_running; }
     bool throttled() const { return m_throttled; }
     bool animating() const { return m_timer.isActive(); }
@@ -56,6 +60,7 @@ public:
     int frameRate() const { return m_frameRate; }
     void setSource(const QUrl &source);
     void setMotionSink(QObject *value);
+    void setWatchAccent(bool value);
     void setRunning(bool value);
     void setThrottled(bool value);
     void setSpeed(double value);
@@ -66,6 +71,8 @@ public:
 signals:
     void sourceChanged();
     void motionSinkChanged();
+    void motionAccentChanged();
+    void watchAccentChanged();
     void runningChanged();
     void throttledChanged();
     void readyChanged();
@@ -77,6 +84,7 @@ private:
     void prepare(QByteArray data, QString path, quint64 generation);
     friend class FullscreenBackdropTest;
     void present(const QImage &image, double duration);
+    void setMotionAccent(QColor color);
     void sampleMotion();
     void resetMotion();
     void syncTimer();
@@ -90,7 +98,9 @@ private:
     QTimer m_sampleTimer;
     quint64 m_motionEpoch{0};
     qint64 m_lastTimestamp{-1};
-    bool m_busy{false}, m_live{false};
+    bool m_lastSamplePainted{false};
+    bool m_busy{false}, m_live{false}, m_watchAccent{false};
+    QColor m_motionAccent{Qt::transparent};
     double m_fadeDuration{1.2};
     QTimer m_timer;
     QElapsedTimer m_clock;

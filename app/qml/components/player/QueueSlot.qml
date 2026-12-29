@@ -37,7 +37,8 @@ Item {
     readonly property string sectionLabel: previous && index === 0 ? qsTr("PLAYED")
         : current ? qsTr("NOW PLAYING")
         : queueIndex === 0 && queueView.leading > 0 ? qsTr("UP NEXT") : ""
-    readonly property bool gripHot: hover.hovered || grip.activeFocus
+    readonly property bool overGrip: gripHover.hovered || (movable && queueView.hoveredGrip === queueIndex)
+    readonly property bool gripHot: hover.hovered || overGrip || grip.activeFocus
     width: queueView.width - 8
     height: queueView.rowHeight + (sectionLabel ? 24 : 0)
 
@@ -119,7 +120,7 @@ Item {
             Accessible.name: slot.mixingIn ? qsTr("Mixing in") : slot.current ? qsTr("Now playing")
                 : qsTr("Drag to reorder %1").arg(slot.modelData.title || "")
             Accessible.description: slot.movable ? qsTr("Use Alt+Up or Alt+Down to move this song.") : ""
-            ToolTip.visible: slot.gripHot && !slot.queueView.reordering && gripHover.hovered
+            ToolTip.visible: slot.overGrip && !slot.queueView.reordering
             ToolTip.delay: 600
             ToolTip.text: slot.mixingIn ? qsTr("Already mixing in") : slot.current ? qsTr("Now playing")
                 : qsTr("Drag to reorder · Alt+↑ / Alt+↓")
@@ -134,7 +135,7 @@ Item {
         }
         Item {
             id: body
-            x: 32
+            x: slot.queueView.gripWidth
             width: parent.width - x
             height: parent.height
         }

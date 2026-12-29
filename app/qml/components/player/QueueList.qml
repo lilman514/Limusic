@@ -47,7 +47,10 @@ ListView {
     property real grabOffset: 0
     property bool layingOut: false
     readonly property bool reordering: dragFrom >= 0
-    readonly property bool showGrips: queueHover.hovered || reordering
+    // The drag rail receives hover over the dots and the gap beside the song.
+    readonly property bool showGrips: queueHover.hovered || rail.containsMouse || reordering
+    readonly property int hoveredGrip: rail.over
+    readonly property int gripWidth: 32
     readonly property var picked: reordering ? upcoming[dragFrom] || {} : ({})
 
     clip: true
@@ -165,21 +168,28 @@ ListView {
         id: rail
         parent: view
         z: 4
-        width: 32
+        width: view.gripWidth
         height: view.height
         enabled: view.canMove
         hoverEnabled: true
         preventStealing: true
-        readonly property int over: containsMouse ? view.indexAt(1, mouseY + view.contentY) - view.leading : -1
+        function rowAt(y) {
+            const hit = view.indexAt(1, y + view.contentY);
+            const row = view.itemAtIndex(hit);
+            return row && row.movable && y + view.contentY >= row.y + row.height - view.rowHeight ? row : null;
+        }
+        readonly property int over: {
+            const row = containsMouse && !view.reordering ? rowAt(mouseY) : null;
+            return row ? row.queueIndex : -1;
+        }
         cursorShape: view.reordering ? Qt.ClosedHandCursor : over >= view.locked ? Qt.OpenHandCursor : Qt.ArrowCursor
         onPressed: mouse => {
-            const hit = view.indexAt(1, mouse.y + view.contentY);
-            const row = view.itemAtIndex(hit);
-            const from = hit - view.leading;
-            if (!row || from < view.locked || mouse.y + view.contentY < row.y + row.height - view.rowHeight) {
+            const row = rowAt(mouse.y);
+            if (!row) {
                 mouse.accepted = false;
                 return;
             }
+            const from = row.queueIndex;
             wheel.glide.stop();
             view.cancelFlick();
             view.forceActiveFocus();

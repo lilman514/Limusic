@@ -1,0 +1,248 @@
+{
+ "questions": [
+  {
+   "question": "how do I open the queue",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Open the queue panel"
+    }
+   ]
+  },
+  {
+   "question": "how to add a song to the queue",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Add a song to the queue"
+    }
+   ]
+  },
+  {
+   "question": "how do i play a song next",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Add a song to the queue"
+    }
+   ]
+  },
+  {
+   "question": "how do I clear the queue",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Clear the queue"
+    }
+   ]
+  },
+  {
+   "question": "how to reorder songs in the queue",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Reorder the queue"
+    }
+   ]
+  },
+  {
+   "question": "how to remove a song from the queue",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Remove one song from the queue"
+    }
+   ]
+  },
+  {
+   "question": "how do I sort my queue so songs blend well",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Sort the queue for Auto Mix"
+    }
+   ]
+  },
+  {
+   "question": "how do I undo mix order",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Restore the original order"
+    }
+   ]
+  },
+  {
+   "question": "how to cancel mix order",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Cancel a queue reorder"
+    }
+   ]
+  },
+  {
+   "question": "how do I turn on autoplay",
+   "accept": [
+    {
+     "page": "queue",
+     "section": "Turn Autoplay"
+    },
+    {
+     "page": "playback",
+     "section": "Keep music playing"
+    }
+   ]
+  },
+  {
+   "question": "how do I turn on shuffle",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Turn shuffle"
+    }
+   ]
+  },
+  {
+   "question": "how to repeat a song",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Change the repeat mode"
+    }
+   ]
+  },
+  {
+   "question": "how do I change the volume",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Change the volume"
+    }
+   ]
+  },
+  {
+   "question": "how to skip to the next song",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Skip to the next"
+    },
+    {
+     "page": "shortcuts",
+     "section": "Skip songs"
+    }
+   ]
+  },
+  {
+   "question": "how do i go fullscreen",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Open the fullscreen player"
+    },
+    {
+     "page": "shortcuts",
+     "section": "Open the fullscreen player"
+    }
+   ]
+  },
+  {
+   "question": "how to exit the fullscreen player",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Close the fullscreen player"
+    }
+   ]
+  },
+  {
+   "question": "how do I like a song",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Like a song"
+    },
+    {
+     "page": "library-and-playlists",
+     "section": "Like a song"
+    }
+   ]
+  },
+  {
+   "question": "how do I jump to a part of the song",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Jump to a point"
+    },
+    {
+     "page": "shortcuts",
+     "section": "Seek with"
+    }
+   ]
+  },
+  {
+   "question": "how to open the album of the song that is playing",
+   "accept": [
+    {
+     "page": "playback",
+     "section": "Open a song's album"
+    },
+    {
+     "page": "library-and-playlists",
+     "section": "Open an album or artist"
+    }
+   ]
+  },
+  {
+   "question": "how do I turn on crossfade",
+   "accept": [
+    {
+     "page": "crossfade",
+     "section": "Turn crossfade on or off"
+    }
+   ]
+  },
+  {
+   "question": "how to change the crossfade length",
+   "accept": [
+    {
+     "page": "crossfade",
+     "section": "Change the fixed crossfade length"
+    }
+   ]
+  },
+  {
+   "question": "how do I turn on auto mix",
+   "accept": [
+    {
+     "page": "crossfade",
+     "section": "Turn on Auto Mix"
+    }
+   ]
+  },
+  {
+   "question": "why is auto mix greyed out",
+   "accept": [
+    {
+     "page": "crossfade",
+     "section": "Why the Auto Mix button"
+    },
+    {
+     "page": "troubleshooting",
+     "section": "The Auto Mix button"
+    }
+   ]
+  },
+  {
+   "question": "how do I enable gapless playback",
+   "accept": [
+    {
+     "page": "crossfade",
+     "section": "Turn on gapless"
+    }
+   ]
+  }
+ ]
+}

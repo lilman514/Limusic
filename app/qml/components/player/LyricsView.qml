@@ -55,9 +55,10 @@ Item {
     }
     signal glide(real delta)
     signal glideStopped
-    readonly property color fillColor: Qt.rgba(accentColor.r * 0.4 + primaryText.r * 0.6,
-                                               accentColor.g * 0.4 + primaryText.g * 0.6,
-                                               accentColor.b * 0.4 + primaryText.b * 0.6, 1)
+    readonly property color fillColor: accentColor.a > 0 ? Qt.alpha(accentColor, 1) : primaryText
+    readonly property color lineColor: Qt.tint(primaryText, Qt.alpha(fillColor, 0.76))
+    readonly property color doneColor: Qt.tint(primaryText, Qt.alpha(fillColor, 0.22))
+    readonly property color secondaryFillColor: Qt.alpha(fillColor, 0.94)
 
     // Player position only ticks every few frames; this clock fills the gaps so wipes glide.
     property real clock: 0

@@ -95,9 +95,9 @@ Select **Refresh** on the page. Home says "Your music home is empty. Refresh to 
 
 The entry appears only on playlists that Orchard can edit. Open one of your own playlists. See [Library and playlists](library-and-playlists.md).
 
-## The Mix order button is disabled or the sort stopped
+## The Reorder button is disabled or the sort stopped
 
-Mix order needs at least two songs in the queue. Changing the queue while Mix order runs cancels the sort. Select **Mix order** again when the queue is settled. See [Manage the queue](queue.md).
+**Reorder** needs at least two upcoming songs. Changing the queue during analysis cancels the sort. Select **Reorder** again when the queue is settled. See [Manage the queue](queue.md).
 
 ## The queue is empty and Autoplay adds nothing
 

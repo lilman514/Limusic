@@ -13,7 +13,7 @@ for each pair in the existing order. This uses the same Limusic worker and optio
 stem model as a live session. A pair can use a simpler blend when a beat match
 would sound forced. Missing analysis falls back to ordinary playback.
 
-**Mix order** looks for compatible neighbors among the next 50 tracks. It keeps
+**Reorder** looks for compatible neighbors among the next 50 tracks. It keeps
 the current song, preserves duplicate entries and leaves later tracks in place.
 A successful sort enables Auto Mix. **Restore order** returns the remaining
 tracks to their prior order and leaves Auto Mix on. Only a live Auto Mix session

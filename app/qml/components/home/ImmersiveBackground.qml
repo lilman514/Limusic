@@ -29,6 +29,24 @@ KawarpBackground {
     readonly property real maxPixels: quality === "low" ? 640 * 360 : quality === "high" ? 1280 * 720 : 854 * 480
     readonly property real renderScale: Math.min(maxScale, Math.sqrt(maxPixels / Math.max(1, width * height)))
 
+    // One color fade for all controls. Detaching a cover restores the still palette immediately.
+    property color displayAccent: "transparent"
+    onMotionAccentChanged: {
+        accentFade.stop();
+        if (!motionAccent.a || !displayAccent.a) {
+            displayAccent = motionAccent;
+        } else {
+            accentFade.to = motionAccent;
+            accentFade.start();
+        }
+    }
+    ColorAnimation {
+        id: accentFade
+        target: root
+        property: "displayAccent"
+        duration: root.frameRate <= 20 ? 166 : root.frameRate >= 60 ? 83 : 100
+    }
+
     frameRate: quality === "low" ? 20 : quality === "high" ? 60 : 30
 
     layer.enabled: visible && ready

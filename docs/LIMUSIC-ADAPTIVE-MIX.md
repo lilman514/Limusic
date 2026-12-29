@@ -13,7 +13,7 @@ Open **Settings → Playback → Transitions**. The same **Song transitions** ch
 
 ## Play a playlist in order
 
-Turn on **Auto Mix** in the queue, then play a playlist in its usual order. Limusic prepares a transition between the current song and the next one. Moving another song to the front changes the pair. Select **Mix order** only if you want to reorder upcoming songs. For discovery, [start a live session](LIMUSIC-DJ-SESSIONS.md).
+Turn on **Auto Mix** in the queue, then play a playlist in its usual order. Limusic prepares a transition between the current song and the next one. Moving another song to the front changes the pair. Select **Reorder** to arrange upcoming songs for smoother transitions. For discovery, [start a live session](LIMUSIC-DJ-SESSIONS.md).
 
 ## Preview the next transition
 

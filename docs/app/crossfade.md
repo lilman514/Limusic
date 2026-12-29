@@ -41,7 +41,7 @@ Choose **Natural** under **Mix style** to keep blends short and close to the ori
 
 Choose **Auto Mix** under **Song transitions** or use the **Auto Mix** switch in the queue. Play a playlist as usual. Limusic checks the current song and the next song while you listen. For example, the next beat can come in under the current vocal, with bass and other parts changing later. The exact method depends on the recordings and available tools. Isolated AI stems require the optional local separation package.
 
-To change the order as well, use [Mix order](queue.md#sort-the-queue-with-mix-order). To discover songs as you listen, [start an Auto Mix session](queue.md#start-an-auto-mix-session).
+To change the order as well, use [Reorder](queue.md#sort-the-queue-for-auto-mix). To discover songs as you listen, [start an Auto Mix session](queue.md#start-an-auto-mix-session).
 
 ## Check the next transition on Windows
 

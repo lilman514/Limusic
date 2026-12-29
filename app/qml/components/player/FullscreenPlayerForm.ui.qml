@@ -272,55 +272,19 @@ Item {
         mutedText: root.mutedText
     }
 
-    // Light cast by the cover, parked behind its landing spot. It breathes, or pulses with the bass.
-    Item {
-        id: glowShape
+    CoverGlow {
         x: root.columnX + (root.columnWidth - root.artWidth) / 2
         y: root.columnY + 18
         width: root.artWidth
         height: root.artHeight
-        visible: false
-        layer.enabled: true
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 24
-            color: root.accentColor
-        }
-
-        Image {
-            id: glowCover
-            anchors.fill: parent
-            source: root.shownTrack.thumbnail || ""
-            sourceSize.width: 64
-            sourceSize.height: 64
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            opacity: status === Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 400 } }
-        }
-    }
-
-    MultiEffect {
-        id: glow
-        property real breath: 0
-        anchors.fill: glowShape
-        source: glowShape
-        autoPaddingEnabled: true
-        blurEnabled: true
-        blur: 1
-        blurMax: 64
-        saturation: 0.35
-        scale: 1 + 0.06 * root.pulse
-        opacity: (1 - root.stageShape) * root.stage30 * (!root.playing ? 0.14 : root.reactive ? 0.3 + 0.32 * root.pulse : 0.34 + 0.16 * breath) * artHolder.idleScale
-        Behavior on opacity { enabled: !root.reactive; NumberAnimation { duration: 500 } }
-
-        SequentialAnimation on breath {
-            running: root.visible && root.playing && !root.reactive && !OrchardWindowState.idle
-            loops: Animation.Infinite
-            NumberAnimation { to: 1; duration: 2600; easing.type: Easing.InOutSine }
-            NumberAnimation { to: 0; duration: 2600; easing.type: Easing.InOutSine }
-        }
+        accentColor: root.accentColor
+        thumbnail: root.shownTrack.thumbnail || ""
+        motionCover: root.stageShape < 0.999 && !root.swapped ? root.canvasItem : null
+        motionOpacity: canvasLoader.opacity
+        strength: (1 - root.stageShape) * root.stage30 * artHolder.idleScale
+        pulse: root.pulse
+        playing: root.playing
+        reactive: root.reactive
     }
 
     // Move one full-resolution cover, keeping the image and shadow textures at their final size.

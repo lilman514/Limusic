@@ -120,6 +120,8 @@ Item {
         readonly property bool detailCover: !!cover?.frameSink && !scene.queueArtworkTarget
             && (!OrchardPlayback.track.thumbnail || OrchardPlayback.track.thumbnail === scene.detailThumbnail()
                 || cover.source.toString() === OrchardPlayback.animatedArtworkUrl)
+        watchAccent: scene.visible && scene.shell.visible && !!scene.queueArtworkTarget
+            && OrchardPlayback.playing && !OrchardWindowState.artworkIdle
         motionSink: detailCover ? cover.frameSink : OrchardPlayback.crossfadeActive && OrchardPlayback.crossfadeProgress >= 0.15
             ? null : trackLoop.item?.frameSink ?? null
         anchors.fill: parent

@@ -1,5 +1,26 @@
 [
   {
+    "version": "1.1.2",
+    "date": "2026-12-29",
+    "title": "Cover colors and synced lyrics",
+    "sections": [
+      {
+        "title": "Now playing",
+        "items": [
+          "The glow around animated covers follows the colors along each edge of the artwork.",
+          "The artist and album, mix timing and active controls follow the changing cover colors.",
+          "Synced lyrics highlight the words being sung in a brighter shade of the cover color."
+        ]
+      },
+      {
+        "title": "Queue",
+        "items": [
+          "Use Reorder to sort upcoming songs. The drag handle stays visible as you move the pointer onto it."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.1",
     "date": "2026-12-29",
     "title": "Smoother Auto Mix transitions",

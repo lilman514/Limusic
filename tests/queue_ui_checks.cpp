@@ -278,8 +278,8 @@ bool verifyQueueEditing(QQmlEngine &engine, QTextStream &out) {
   if (offset <= 0 || number("historyStart") <= 0) {
     out << "Missing initial history window at " << offset << '\n'; return false;
   }
-  auto hoverCheck = [&](int y, bool shown) {
-    mouse(QEvent::MouseMove, 220, y, false);
+  auto hoverCheck = [&](int x, int y, bool shown) {
+    mouse(QEvent::MouseMove, x, y, false);
     settle(200);
     int checked = 0;
     auto *content = list->property("contentItem").value<QQuickItem *>();
@@ -289,24 +289,27 @@ bool verifyQueueEditing(QQmlEngine &engine, QTextStream &out) {
       auto *grip = row->findChild<QQuickItem *>("queueDragHandle");
       if (!grip || !row->property("movable").toBool()) continue;
       if (qAbs(grip->opacity() - (shown ? 1.0 : 0.0)) > 0.01) return false;
+      if (shown && x < 32 && row->property("queueIndex").toInt() == 2 && !row->property("gripHot").toBool()) return false;
       ++checked;
     }
     return checked >= 2;
   };
-  if (!hoverCheck(-25, false) || !hoverCheck(118, true) || !hoverCheck(-25, false)) {
+  if (!hoverCheck(220, -25, false) || !hoverCheck(220, 186, true) ||
+      !hoverCheck(33, 186, true) || !hoverCheck(30, 186, true) || !hoverCheck(15, 186, true) ||
+      number("hoveredGrip") != 2 || !hoverCheck(15, -25, false)) {
     out << "Queue grips failed to follow list hover\n"; return false;
   }
   mouse(QEvent::MouseButtonPress, 15, 186);
   mouse(QEvent::MouseMove, 15, 55);
   settle();
 
-  if (number("dragFrom") != 2 || number("dropIndex") != 0) {
+  if (number("dragFrom") != 2 || number("dropIndex") != 0 || !list->property("showGrips").toBool()) {
     out << "Grip picked " << number("dragFrom") << " to " << number("dropIndex") << " at " << offset << '\n';
     return false;
   }
   mouse(QEvent::MouseButtonRelease, 15, 55);
   settle();
-  if (state->property("firstId") != "2" || firstBottom() != offset ||
+  if (number("dragFrom") != -1 || state->property("firstId") != "2" || firstBottom() != offset ||
       state->property("selected").toInt() != -1) {
     out << "Drop got " << state->property("firstId").toString() << " at " << firstBottom()
         << " expected " << offset << " played " << state->property("selected").toInt() << '\n';

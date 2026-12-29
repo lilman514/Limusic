@@ -93,18 +93,26 @@ Loader {
             readonly property string compactText: sorting ? qsTr("Sorting…")
                 : busy ? qsTr("%1 of %2").arg(root.done).arg(root.mix.total)
                 : OrchardPlayback.bestMixSorted ? qsTr("Restore") : text
-            TextMetrics { id: fullText; text: bestMix.text; font: orderText.font }
-            implicitWidth: Math.ceil(fullText.width) + leftPadding + rightPadding + 19
+            TextMetrics {
+                id: fullText
+                text: bestMix.text
+                font: orderText.font
+                renderType: orderText.renderType
+            }
+            // Reserve the icon, gap and a little room for fractional font metrics.
+            readonly property int iconSpace: 13 + 6
+            implicitWidth: Math.ceil(Math.max(fullText.width, fullText.advanceWidth))
+                           + leftPadding + rightPadding + iconSpace + 2
             readonly property real fraction: root.mix.total > 0 ? root.done / root.mix.total : 0
             text: busy ? root.progress
                   : OrchardPlayback.bestMixSorted ? qsTr("Restore order")
-                  : qsTr("Mix order")
+                  : qsTr("Reorder")
             enabled: !OrchardPlayback.crossfadeActive && (busy || OrchardPlayback.bestMixSorted || root.count > 1)
             implicitHeight: 28
             leftPadding: 10
             rightPadding: 12
             hoverEnabled: true
-            Accessible.name: busy ? qsTr("Cancel mix order") : text
+            Accessible.name: busy ? qsTr("Cancel reordering") : text
             Accessible.description: busy ? qsTr("%1 · Click to cancel").arg(root.progress)
                 : OrchardPlayback.bestMixSorted ? qsTr("Return the remaining songs to their original order.")
                 : root.djOrder ? qsTr("Reorder upcoming songs for better transitions and turn on Auto Mix.") : ""
@@ -140,6 +148,7 @@ Loader {
                     id: mixIcon
                     Layout.preferredWidth: 13
                     Layout.preferredHeight: 13
+                    visible: bestMix.availableWidth >= Math.ceil(orderText.implicitWidth) + bestMix.iconSpace
                     name: OrchardPlayback.bestMixSorted && !bestMix.busy ? "undo-2" : "sparkles"
                     color: root.panel.accentColor
                     NumberAnimation on rotation {
@@ -156,6 +165,7 @@ Loader {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: bestMix.width < bestMix.implicitWidth ? bestMix.compactText : bestMix.text
+                    horizontalAlignment: mixIcon.visible ? Text.AlignLeft : Text.AlignHCenter
                     elide: Text.ElideRight
                     color: root.panel.primaryText
                     font.pixelSize: 11

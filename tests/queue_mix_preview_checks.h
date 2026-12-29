@@ -374,6 +374,10 @@ static bool verifyMixLayout(QQuickItem *panel, QObject *state, QObject *mix, QTe
           return false;
         }
       }
+      if (mode == "idle" && find("queueOrderText")->property("text") != "Reorder") {
+        out << "Missing Reorder label at " << width << " px\n";
+        return false;
+      }
       if (method->property("text") != mix->property("mixStyle") ||
           !stats->property("text").toString().contains(busy ? "1.8 s together" : "3.2 s together")) {
         out << "Missing timing " << method->property("text").toString() << " " << stats->property("text").toString() << '\n';
@@ -451,7 +455,7 @@ static bool verifyDjOrder(QQuickItem *control, QObject *root, QObject *state) {
   auto *action = control->property("item").value<QObject *>();
   auto *toggle = root->findChild<QQuickItem *>("queueDjMixes");
   auto *visualizer = root->findChild<QQuickItem *>("queueMixVisualizer");
-  if (!action || action->property("text") != "Mix order" || !toggle || !toggle->isVisible() ||
+  if (!action || action->property("text") != "Reorder" || !toggle || !toggle->isVisible() ||
       !visualizer || !visualizer->isVisible() || !QMetaObject::invokeMethod(visualizer, "click") ||
       state->property("showMixVisualizer").toBool() || state->property("djMixes").toBool()) return false;
   state->setProperty("bestMixSorted", true);
@@ -461,5 +465,5 @@ static bool verifyDjOrder(QQuickItem *control, QObject *root, QObject *state) {
   state->setProperty("crossfadeEnabled", true);
   state->setProperty("djMixes", false);
   state->setProperty("djMixesAvailable", false);
-  return action->property("text") == "Mix order";
+  return action->property("text") == "Reorder";
 }

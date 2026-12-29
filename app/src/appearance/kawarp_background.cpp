@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 namespace {
 float easedBlend(float progress) { return 0.5f - 0.5f * std::cos(progress * 3.14159265358979323846f); }
@@ -96,6 +97,7 @@ void KawarpBackground::setSource(const QUrl &source) {
     ++m_motionEpoch;
     m_lastTimestamp = -1;
     m_still = {};
+    setMotionAccent(Qt::transparent);
     m_live = false;
     if (m_reply) m_reply->abort();
     emit sourceChanged();
@@ -184,7 +186,21 @@ void KawarpBackground::setMotionSink(QObject *value) {
     emit motionSinkChanged();
 }
 
+void KawarpBackground::setMotionAccent(QColor color) {
+    if (m_motionAccent == color) return;
+    m_motionAccent = color;
+    emit motionAccentChanged();
+}
+
+void KawarpBackground::setWatchAccent(bool value) {
+    if (m_watchAccent == value) return;
+    m_watchAccent = value;
+    syncTimer();
+    emit watchAccentChanged();
+}
+
 void KawarpBackground::resetMotion() {
+    setMotionAccent(Qt::transparent);
     ++m_motionEpoch;
     m_lastTimestamp = -1;
     if (m_live) {
@@ -199,36 +215,43 @@ void KawarpBackground::sampleMotion() {
     // Poll the displayed frame. A busy worker drops samples instead of queuing old colors.
     const QVideoFrame frame = m_motionSink->videoFrame();
     if (!frame.isValid()) {
-        if (m_live) resetMotion();
+        if (m_live || m_motionAccent.alpha()) resetMotion();
         return;
     }
     const auto timestamp = frame.startTime();
-    if (timestamp >= 0 && timestamp == m_lastTimestamp) return;
+    const bool paint = m_running && !m_throttled && isVisible();
+    if (timestamp >= 0 && timestamp == m_lastTimestamp && (!paint || m_lastSamplePainted)) return;
     m_busy = true;
     const auto epoch = m_motionEpoch;
-    auto *watcher = new QFutureWatcher<QImage>(this);
-    connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, epoch, timestamp] {
-        const QImage image = watcher->result();
+    using Sample = std::pair<QColor, QImage>;
+    auto *watcher = new QFutureWatcher<Sample>(this);
+    connect(watcher, &QFutureWatcher<Sample>::finished, this, [this, watcher, epoch, timestamp] {
+        const auto [accent, image] = watcher->result();
         watcher->deleteLater();
         m_busy = false;
         if (epoch != m_motionEpoch || !m_sampleTimer.isActive()) return;
-        if (image.isNull()) {
+        if (!accent.alpha()) {
             resetMotion();
             return;
         }
+        setMotionAccent(accent);
         m_lastTimestamp = timestamp;
+        m_lastSamplePainted = !image.isNull() && m_running && !m_throttled && isVisible();
+        if (!m_lastSamplePainted) return;
         const double duration = m_live ? m_sampleTimer.interval() * .0013 : 0.32;
         m_live = true;
         present(image, duration);
     });
-    watcher->setFuture(QtConcurrent::run([frame] {
-        return KawarpArtwork::prepare(frame.toImage());
+    watcher->setFuture(QtConcurrent::run([frame, paint] {
+        const auto image = frame.toImage();
+        return Sample{KawarpArtwork::accent(image), paint ? KawarpArtwork::prepare(image) : QImage{}};
     }));
 }
 
 void KawarpBackground::setRunning(bool value) {
     if (value == m_running) return;
     m_running = value;
+    if (value) m_lastTimestamp = -1;
     if (!value) m_blend = 1;
     emit runningChanged();
     syncTimer();
@@ -290,7 +313,7 @@ void KawarpBackground::setFrameRate(int value) {
 }
 void KawarpBackground::syncTimer() {
     const bool active = m_running && !m_throttled && isVisible();
-    if (active && m_motionSink) {
+    if ((active || m_watchAccent) && m_motionSink) {
         if (!m_sampleTimer.isActive()) {
             m_sampleTimer.start();
             sampleMotion();

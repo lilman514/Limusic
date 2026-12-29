@@ -445,7 +445,7 @@ Item {
                 backdrop: scene
                 backdropLive: true
                 motionArtwork: !root.fullscreenOpen
-                accentColor: player.accentColor
+                accentColor: scene.immersive.displayAccent.a > 0 ? scene.immersive.displayAccent : player.accentColor
                 inkColor: player.inkColor
                 enabled: root.queueOpen
                 onCloseRequested: root.queueOpen = false
@@ -464,7 +464,7 @@ Item {
 
         sourceComponent: Component {
             FullscreenPlayer {
-                accentColor: player.accentColor
+                accentColor: backdrop.motionAccent.a > 0 ? backdrop.motionAccent : player.accentColor
                 mixAccentColor: player.mixAccentColor
                 inkColor: player.inkColor
                 originRect: root.fullscreenOrigin

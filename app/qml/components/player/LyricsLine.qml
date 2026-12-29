@@ -47,6 +47,9 @@ Item {
     readonly property string translation: view.translationAt(index)
     readonly property bool translated: translation.length > 0
     readonly property color restColor: view.tint(view.primaryText, !view.synced ? 0.72 : hover.containsMouse ? 0.68 : 0.24)
+    // Only the current line follows frame-by-frame artwork changes.
+    readonly property color secondaryFill: current ? view.secondaryFillColor : restColor
+    readonly property color settled: current ? view.doneColor : restColor
 
     readonly property var wordEnds: words.map((_, i) => wordEnd(words, i))
     readonly property var adlibEnds: adlibs.map((_, i) => wordEnd(adlibs, i))
@@ -132,7 +135,7 @@ Item {
                 width: parent.width
                 visible: line.words.length === 0 || line.translated
                 text: line.translated ? line.translation : line.modelData.text || ""
-                color: line.current ? view.primaryText : line.restColor
+                color: line.current ? view.lineColor : line.restColor
                 horizontalAlignment: line.alternate ? Text.AlignRight : Text.AlignLeft
                 font.pixelSize: view.synced ? view.pixelSize : 16
                 font.weight: view.synced ? Font.Bold : Font.Medium
@@ -155,8 +158,8 @@ Item {
                 alignRight: line.alternate
                 baseColor: line.translated ? view.tint(view.primaryText, line.current ? 0.48 : 0.2)
                          : line.current ? view.tint(view.primaryText, 0.28) : line.restColor
-                fillColor: line.translated ? view.tint(view.accentColor, 0.9) : view.fillColor
-                doneColor: view.primaryText
+                fillColor: line.translated ? line.secondaryFill : line.current ? view.fillColor : line.restColor
+                doneColor: line.settled
                 clockSource: root
             }
 
@@ -183,8 +186,8 @@ Item {
                 weight: Font.Medium
                 alignRight: line.alternate
                 baseColor: view.tint(view.primaryText, line.current ? 0.48 : 0.2)
-                fillColor: view.tint(view.accentColor, 0.9)
-                doneColor: view.primaryText
+                fillColor: line.secondaryFill
+                doneColor: line.settled
                 clockSource: root
             }
         }
@@ -192,7 +195,7 @@ Item {
 
     LyricsPauseDots {
         id: pause
-        color: view.fillColor
+        color: active || height > 0 ? view.fillColor : line.restColor
         running: view.running
         x: line.alternate ? parent.width - implicitWidth : 0
         y: body.y + body.height + 11
