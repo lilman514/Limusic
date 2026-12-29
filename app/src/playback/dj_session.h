@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <QSet>
+#include <QVariantList>
+#include <QVariantMap>
+
+class AuthManager;
+
+// Candidate rows are metadata only. The player prepares just the committed queue head.
+struct DjSession {
+  bool active{false};
+  bool discover{false};
+  bool frozen{false};
+  bool savedShuffle{false};
+  QString savedRepeat;
+  QString settingsGroup;
+  QVariantMap votes, edges;
+  QVariantMap pending, transition;
+  QVariantMap refillContext;
+  QVariantList pool;
+  QSet<QString> seen;
+  int request{0};
+  QString mixAnchor, status, retriedPair;
+  QVariantList standby;
+  QSet<QString> rejected;
+  int round{0}, retry{0}, misses{0}, breadth{0}, anchorFailures{0};
+  QSet<QString> checked;
+  QVariantList reserve;
+  bool waitingForEnd{false};
+
+  int sampleSize() const {
+    constexpr int sizes[]{8, 12, 18, 26, 34};
+    return sizes[breadth];
+  }
+
+  void open(const QString &profile);
+  QVariantMap choose(const QVariantList &recent) const;
+  QVariantList sequence(const QVariantMap &first) const;
+  void complete(const AuthManager *auth = nullptr);
+  bool resetFeedback() {
+    pending.clear();
+    if (transition.isEmpty()) return false;
+    transition.clear();
+    return true;
+  }
+  bool rate(int vote);
+  bool rateFactor(const QString &transitionId, const QString &factor, int score);
+};

@@ -1,0 +1,25 @@
+[
+  {
+    "version": "1.1.0",
+    "date": "2026-12-29",
+    "title": "Auto Mix",
+    "sections": [
+      {
+        "title": "Listening",
+        "items": [
+          "The immersive background follows the colors of animated covers as they play.",
+          "Auto Mix works with your queue in its original order. Choose Mix order to rearrange upcoming songs.",
+          "The player shows when Auto Mix is on. Hide or show the blue and red transition view from the queue.",
+          "Start from a song or playlist, rate transitions and save your favorite sets locally."
+        ]
+      },
+      {
+        "title": "Playback",
+        "items": [
+          "Choose Off, Fixed, Smart fade or Auto Mix. All transitions now use Limusic’s playback tools.",
+          "Stem separation needs the optional local model. Check the project page for setup instructions."
+        ]
+      }
+    ]
+  }
+]

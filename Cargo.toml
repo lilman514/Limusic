@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/orchard-core-ffi",
+    "crates/orchard-system-media",
+]
+
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Android's library; AGP strips it again when packaging the APK.
+[profile.android]
+inherits = "release"

@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/auth">
+    <file alias="AuthWebView.qml">../app/qml-auth/AuthWebView.qml</file>
+    <file alias="BrowserView.qml">../app/qml-auth/qtwebview/BrowserView.qml</file>
+  </qresource>
+</RCC>

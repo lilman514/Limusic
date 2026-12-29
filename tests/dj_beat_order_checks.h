@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "playback/dj_beat_order.h"
+#include <QSet>
+
+void PlaybackRecoveryTest::djBeatOrder() {
+  const auto pair = [](int from, int to) { return QJsonArray{from, to, 124.5, 16, true}; };
+  const auto verify = [](const djbeat::Result &result, int size, int count, const QJsonArray &pairs) {
+    QCOMPARE(result.order.size(), count);
+    QCOMPARE(result.order.first(), 0);
+    QSet<int> seen;
+    int matches = 0;
+    for (int i = 0; i < count; ++i) {
+      const int track = result.order.at(i);
+      QVERIFY(track >= 0 && track < size);
+      QVERIFY(!seen.contains(track));
+      seen.insert(track);
+      if (!i) continue;
+      for (const auto &row : pairs) {
+        const auto edge = row.toArray();
+        if (edge.at(0).toInt() == result.order.at(i - 1) && edge.at(1).toInt() == track) {
+          ++matches;
+          break;
+        }
+      }
+    }
+    QCOMPARE(result.matches, matches);
+  };
+
+  QVERIFY(djbeat::select(0, {}, 10).order.isEmpty());
+  QVERIFY(djbeat::select(4, {}, 0).order.isEmpty());
+  QCOMPARE(djbeat::select(4, {}, 3).order, QList<int>({0, 1, 2}));
+  QCOMPARE(djbeat::select(4, {}, 3, 2).order, QList<int>({2, 0, 1}));
+  QCOMPARE(djbeat::select(4, {pair(2, 3), pair(3, 1)}, 4, 2).order, QList<int>({2, 3, 1, 0}));
+  const QJsonArray invalid{42, QJsonArray{0, 2}, pair(-1, 2), pair(4, 1), pair(0, 4),
+                           pair(1, 0), pair(2, 2), QJsonArray{0, 2.5, 120, 8, true},
+                           QJsonArray{0, 3, 0, 16, true}, QJsonArray{0, 2, 120, -1, false},
+                           QJsonArray{0, 3, 120, 8, 1}};
+  const auto plain = djbeat::select(4, invalid, 10);
+  QCOMPARE(plain.order, QList<int>({0, 1, 2, 3}));
+  QCOMPARE(plain.matches, 0);
+
+  // Taking the first available edge strands two songs.
+  const QJsonArray directed{pair(0, 1), pair(0, 3), pair(3, 2), pair(2, 1), pair(0, 3),
+                            QJsonArray{1, 4, 127, 8, false}};
+  const auto route = djbeat::select(5, directed, 5);
+  QCOMPARE(route.order, QList<int>({0, 3, 2, 1, 4}));
+  QCOMPARE(route.matches, 4);
+  verify(route, 5, 5, directed);
+  QCOMPARE(djbeat::select(5, directed, 1).order, QList<int>({0}));
+  QCOMPARE(djbeat::select(5, QJsonArray{pair(0, 3), pair(0, 1)}, 2).order, QList<int>({0, 1}));
+
+  // Both routes have four matches. The first transition takes priority.
+  const QJsonArray pinned{pair(0, 5), pair(1, 2), pair(2, 3), pair(3, 4), pair(4, 5)};
+  const auto first = djbeat::select(6, pinned, 6);
+  QCOMPARE(first.order, QList<int>({0, 5, 1, 2, 3, 4}));
+  QCOMPARE(first.matches, 4);
+
+  const QJsonArray cycles{pair(0, 5), pair(5, 6), pair(6, 4), pair(4, 5),
+                          pair(1, 3), pair(3, 2), pair(2, 1)};
+  const auto subset = djbeat::select(8, cycles, 4);
+  QCOMPARE(subset.order, QList<int>({0, 5, 6, 4}));
+  QCOMPARE(subset.matches, 3);
+  const auto full = djbeat::select(8, cycles, 8);
+  verify(full, 8, 8, cycles);
+  QCOMPARE(full.matches, 5);
+
+  QJsonArray pool{pair(0, 1), pair(0, 71)};
+  for (int i = 71; i > 33; --i) pool.append(pair(i, i - 1));
+  const auto picks = djbeat::select(72, pool, 40);
+  verify(picks, 72, 40, pool);
+  QCOMPARE(picks.matches, 39);
+  QCOMPARE(picks.order.last(), 33);
+
+  const QJsonArray regularEntry{0, 1, 128, 8, true, 9, 13, .5}, groove{0, 2, 128, 16, true, 9, 13, .5, true};
+  QCOMPARE(djbeat::chain({0, 1}, {regularEntry, groove}, {}, 1).order, QList<int>{1});
+  const QJsonArray earlier{0, 1, 128, 8, true, 16, 20, .5};
+  QCOMPARE(djbeat::chain({1, 0}, {earlier, groove}, {}, 1).order, QList<int>{0});
+  QVERIFY(!djbeat::viable({0, 2, 128, 16, true, 9, 13, .9, "yes"}, {}, 2));
+  const QJsonArray soft{0, 1, 160, 12, true, 12, 15, .7, false, .18};
+  const QJsonArray strong{0, 2, 160, 12, true, 9, 12, .7, false, .94};
+  QCOMPARE(djbeat::chain({0, 1}, {soft, strong}, {}, 1).order, QList<int>{1});
+  QVERIFY(!djbeat::viable({0, 1, 160, 12, true, 9, 12, .7, false, 1.1}, {}, 2));
+  const QList<int> base{2, 1, 3, 0};
+  QVERIFY(djbeat::chain(base, {}, {}, 4).order.isEmpty());
+  const auto early = [](int a, int b, double left = 10.) {
+    return QJsonArray{a, b, 123., 8, true, left, left + 4.};
+  };
+  const auto verified = djbeat::chain(base, {early(0, 1), early(1, 2), early(4, 3), early(2, 1)}, {}, 4);
+  QCOMPARE(verified.order, QList<int>({0, 1}));
+  QCOMPARE(verified.matches, 2);
+  QCOMPARE(djbeat::chain(base, {early(0, 3, 4), early(0, 1, 14)}, {}, 1).order, QList<int>({0}));
+  const QJsonArray clocks{QJsonArray{120, 122, .8, .8}, QJsonArray{122, 0, .8, 0},
+                          QJsonArray{121, 124, .8, .6}, QJsonArray{122, 124, .8, .7}};
+  const QJsonArray exits{early(0, 1, 17), early(0, 2, 13), early(0, 3, 7)};
+  QCOMPARE(djbeat::chain(base, exits, clocks, 1).order, QList<int>({2}));
+  QVERIFY(djbeat::chain(base, {early(0, 1, 2), early(1, 2), pair(0, 3)}, {}, 4).order.isEmpty());
+
+  // Playlist sorting must never filter a missing track or collapse a duplicate.
+  const QStringList playlist{"playing", "A", "B", "missing", "A", "D"};
+  const QJsonArray measured{0, 1, 2, 4, 5};
+  const QJsonArray routes{early(0, 2), early(2, 1), early(1, 4), early(5, 4), early(0, 3)};
+  const auto sorted = djbeat::reorder(playlist, routes, {}, measured);
+  QCOMPARE(sorted.order, QList<int>({1, 0, 2, 4, 3}));
+  QCOMPARE(sorted.matches, 3);
+  QCOMPARE(djbeat::reorder(playlist, {}, {}, measured).order, QList<int>({0, 1, 2, 3, 4}));
+  QCOMPARE(djbeat::reorder(playlist, {early(1, 4)}, {}, measured).matches, 0);
+  const QStringList songs{"playing", "one", "two"};
+  const QJsonArray all{0, 1, 2};
+  QCOMPARE(djbeat::reorder(songs, {soft, strong}, {}, all).order, QList<int>({1, 0}));
+  QCOMPARE(djbeat::reorder(songs, {early(0, 2)}, {}, {0, 2}).order, QList<int>({0, 1}));
+  QCOMPARE(djbeat::reorder(songs, {early(0, 2, 2), pair(0, 1)}, {}, all).matches, 0);
+  QStringList many{"currently playing"};
+  QJsonArray rows{0}, links;
+  for (int i = 1; i <= 50; ++i) {
+    many.append(QString::number(i));
+    rows.append(i);
+    links.append(early(i == 1 ? 0 : 52 - i, 51 - i));
+  }
+  const auto maximum = djbeat::reorder(many, links, {}, rows);
+  QCOMPARE(maximum.matches, 50);
+  for (int i = 0; i < 50; ++i) QCOMPARE(maximum.order.at(i), 49 - i);
+}

@@ -1,0 +1,222 @@
+#include "appearance/kawarp_background.h"
+#include <QFile>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlPropertyMap>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QVideoFrame>
+#include <QVideoSink>
+#include <cmath>
+
+class FullscreenBackdropTest : public QObject {
+  Q_OBJECT
+private slots:
+  void initTestCase() { qmlRegisterType<KawarpBackground>("Orchard", 1, 0, "KawarpBackground"); }
+
+  void libraryKeepsItsScreenPositionUntilTheCoverLands() {
+    QQmlEngine engine;
+    QQmlComponent state(&engine);
+    state.setData("import QtQuick\nQtObject { signal fullscreenExited() }", QUrl());
+    QScopedPointer<QObject> windowState(state.create());
+    QVERIFY(windowState);
+    engine.rootContext()->setContextProperty("OrchardWindowState", windowState.data());
+    QQuickWindow window;
+    window.setGeometry(50, 30, 640, 420);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(
+        QStringLiteral(ORCHARD_SOURCE_DIR "/app/qml/views/home/FullscreenRestore.qml")));
+    QScopedPointer<QObject> root(component.createWithInitialProperties(
+        {{"parent", QVariant::fromValue(window.contentItem())}}));
+    QVERIFY2(root, qPrintable(component.errorString()));
+    auto *library = qobject_cast<QQuickItem *>(root.data());
+    QVERIFY(library);
+    const QRectF client(50, 30, 640, 420);
+    library->setProperty("client", client);
+    window.showFullScreen();
+    QTRY_VERIFY(library->property("pinned").toBool());
+    QCOMPARE(library->size(), client.size());
+    QTRY_COMPARE(library->position() + QPointF(window.x(), window.y()), client.topLeft());
+    window.showNormal();
+    window.resize(720, 460);
+    QTRY_VERIFY(!library->property("pinned").toBool());
+    QCOMPARE(library->position(), QPointF());
+    QTRY_COMPARE(library->size(), QSizeF(window.size()));
+  }
+
+  void idleBackdropStopsAndResumesWithoutReplayingTransitions() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QImage art(32, 32, QImage::Format_RGB32);
+    art.fill(Qt::red);
+    const auto first = directory.filePath("first.png");
+    const auto second = directory.filePath("second.png");
+    QVERIFY(art.save(first));
+    art.fill(Qt::blue);
+    QVERIFY(art.save(second));
+    KawarpBackground backdrop;
+    backdrop.setRunning(true);
+    backdrop.setSource(QUrl::fromLocalFile(first));
+    QTRY_VERIFY(backdrop.animating());
+    backdrop.setThrottled(true);
+    QVERIFY(!backdrop.animating());
+    backdrop.setFrameRate(60);
+    backdrop.setSpeed(0);
+    backdrop.setSource({});
+    backdrop.setSource(QUrl::fromLocalFile(second));
+    QTRY_VERIFY(backdrop.ready());
+    QVERIFY(!backdrop.animating());
+    backdrop.setThrottled(false);
+    QVERIFY(!backdrop.animating());
+    backdrop.setSpeed(1);
+    QVERIFY(backdrop.animating());
+    backdrop.setThrottled(true);
+    backdrop.setRunning(false);
+    backdrop.setThrottled(false);
+    QVERIFY(!backdrop.animating());
+  }
+
+  void followsLiveCoverAcrossLoopSeekPauseAndSourceChanges() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath("still.png");
+    QImage image(96, 96, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QVERIFY(image.save(path));
+    QQuickItem host;
+    KawarpBackground backdrop(&host);
+    backdrop.setRunning(true);
+    backdrop.setSource(QUrl::fromLocalFile(path));
+    QTRY_VERIFY(backdrop.ready());
+    const auto still = backdrop.m_next;
+    const auto push = [&](QVideoSink &sink, Qt::GlobalColor color, qint64 timestamp) {
+      image.fill(color);
+      QVideoFrame frame(image);
+      frame.setStartTime(timestamp);
+      sink.setVideoFrame(frame);
+    };
+    QVideoSink sink;
+    push(sink, Qt::green, 0);
+    backdrop.setMotionSink(&sink);
+    QTRY_VERIFY(backdrop.m_live && backdrop.m_next.pixelColor(64, 64).green() > 160);
+    QCOMPARE(backdrop.m_previous, still);
+    const auto green = backdrop.m_next;
+    QTRY_VERIFY(backdrop.m_blend > 0 && backdrop.m_blend < 1);
+    push(sink, Qt::blue, 7000000);
+    QTRY_VERIFY(backdrop.m_next.pixelColor(64, 64).blue() > 160);
+    const auto blue = backdrop.m_next;
+    QVERIFY(backdrop.m_previous != blue);
+    push(sink, Qt::green, 0);
+    QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, green, 2000);
+
+    backdrop.setRunning(false);
+    push(sink, Qt::blue, 200000);
+    QVERIFY(!backdrop.m_sampleTimer.isActive());
+    backdrop.setRunning(true);
+    QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, blue, 2000);
+    backdrop.setVisible(false);
+    QVERIFY(!backdrop.m_sampleTimer.isActive());
+    push(sink, Qt::green, 600000);
+    backdrop.setVisible(true);
+    QVERIFY(backdrop.m_sampleTimer.isActive());
+    QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, green, 2000);
+    backdrop.setThrottled(true);
+    QVERIFY(!backdrop.m_sampleTimer.isActive());
+    backdrop.setThrottled(false);
+
+    push(sink, Qt::blue, 1000000);
+    backdrop.sampleMotion();
+    backdrop.setMotionSink(nullptr);
+    QTRY_VERIFY(!backdrop.m_busy);
+    QCOMPARE(backdrop.m_next, still);
+    {
+      QVideoSink other;
+      push(other, Qt::blue, 600000);
+      backdrop.setMotionSink(&other);
+      QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, blue, 2000);
+      other.setVideoFrame({});
+      QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, still, 2000);
+      push(other, Qt::green, 0);
+      QTRY_COMPARE_WITH_TIMEOUT(backdrop.m_next, green, 2000);
+    }
+    QCOMPARE(backdrop.motionSink(), nullptr);
+    QCOMPARE(backdrop.m_next, still);
+    QVERIFY(!backdrop.m_sampleTimer.isActive());
+  }
+
+  void preservesFallbackAnimationState() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QImage artwork(32, 32, QImage::Format_RGB32);
+    artwork.fill(Qt::red);
+    const QString path = directory.filePath("art.png");
+    QVERIFY(artwork.save(path));
+    QQmlEngine engine;
+    QQmlPropertyMap appearance;
+    appearance.insert(QStringLiteral("backgroundQuality"), QStringLiteral("medium"));
+    engine.rootContext()->setContextProperty(QStringLiteral("OrchardAppearance"), &appearance);
+    QQmlPropertyMap windowState;
+    windowState.insert(QStringLiteral("idle"), false);
+    engine.rootContext()->setContextProperty(QStringLiteral("OrchardWindowState"), &windowState);
+    QQmlComponent component(&engine);
+    const QByteArray qml = QByteArrayLiteral("import QtQuick\nimport \"")
+        + QUrl::fromLocalFile(QStringLiteral(ORCHARD_SOURCE_DIR "/app/qml/components/player")).toEncoded()
+        + QByteArrayLiteral("\"\nFullscreenBackdrop { width: 800; height: 600; playing: false }");
+    component.setData(qml, QUrl());
+    QScopedPointer<QObject> root(component.create());
+    QVERIFY2(root, qPrintable(component.errorString()));
+    auto loader = [&]() -> QQuickItem * {
+      for (auto *item : root->findChildren<QQuickItem *>())
+        if (item->inherits("QQuickLoader")) return item;
+      return nullptr;
+    }();
+    QVERIFY(loader);
+    QVERIFY(loader->property("active").toBool());
+    root->setProperty("thumbnail", QUrl::fromLocalFile(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!loader->property("active").toBool(), 3000);
+    QVERIFY(!loader->property("item").value<QObject *>());
+    root->setProperty("fallbackRotation", 137.0);
+    root->setProperty("reveal", 0.5);
+    QVERIFY(loader->property("active").toBool());
+    QObject *fallback = loader->property("item").value<QObject *>();
+    QVERIFY(fallback);
+    QCOMPARE(fallback->property("rotation").toDouble(), 137.0);
+    QTRY_COMPARE_WITH_TIMEOUT(fallback->property("opacity").toDouble(), 0.9, 1000);
+    root->setProperty("reveal", 1.0);
+    QVERIFY(!loader->property("active").toBool());
+    QCOMPARE(root->property("fallbackRotation").toDouble(), 137.0);
+    root->setProperty("thumbnail", QUrl());
+    QTRY_VERIFY_WITH_TIMEOUT(loader->property("active").toBool(), 2000);
+    QVERIFY(loader->property("item").value<QObject *>());
+  }
+
+  void qualitySetsWarpScaleAndFrameRate() {
+    QQmlEngine engine;
+    QQmlPropertyMap appearance;
+    appearance.insert(QStringLiteral("backgroundQuality"), QStringLiteral("low"));
+    engine.rootContext()->setContextProperty(QStringLiteral("OrchardAppearance"), &appearance);
+    QQmlComponent component(&engine);
+    const QByteArray qml = QByteArrayLiteral("import QtQuick\nimport \"")
+        + QUrl::fromLocalFile(QStringLiteral(ORCHARD_SOURCE_DIR "/app/qml/components/home")).toEncoded()
+        + QByteArrayLiteral("\"\nImmersiveBackground { width: 1920; height: 1080 }");
+    component.setData(qml, QUrl());
+    QScopedPointer<QObject> root(component.create());
+    QVERIFY2(root, qPrintable(component.errorString()));
+    QCOMPARE(root->property("frameRate").toInt(), 20);
+    QCOMPARE(root->property("renderScale").toDouble(), 0.25);
+    appearance.insert(QStringLiteral("backgroundQuality"), QStringLiteral("medium"));
+    QCOMPARE(root->property("frameRate").toInt(), 30);
+    QCOMPARE(root->property("renderScale").toDouble(), 0.4);
+    appearance.insert(QStringLiteral("backgroundQuality"), QStringLiteral("high"));
+    QCOMPARE(root->property("frameRate").toInt(), 60);
+    QCOMPARE(root->property("renderScale").toDouble(), 0.6);
+    // The pixel cap wins on large windows.
+    root->setProperty("width", 3840);
+    root->setProperty("height", 2160);
+    QVERIFY(qAbs(root->property("renderScale").toDouble() - std::sqrt(1280.0 * 720 / (3840.0 * 2160))) < 1e-9);
+  }
+};
+QTEST_MAIN(FullscreenBackdropTest)
+#include "fullscreen_backdrop_test.moc"
