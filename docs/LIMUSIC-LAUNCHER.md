@@ -19,12 +19,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-limusic.ps
 Build a self-contained launcher using that archive and the numeric version of your release tag.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-limusic-launcher.ps1 -ReleaseVersion 1.1.2
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-limusic-launcher.ps1 -ReleaseVersion 1.1.3
 ```
 
 The bundled EXE verifies its embedded ZIP and uses it if GitHub is unavailable or has no newer public release. It never downgrades a newer installation.
 
-The launcher reads the latest full release from [Limusic Releases](https://github.com/lilman514/Limusic/releases). Use increasing tags in the form `limusic-v1.1.2`. Attach `LimusicLauncher.exe` and `Limusic-Windows-x64.zip` to the same release. The launcher uses the tag to compare versions and requires the SHA-256 digest GitHub reports for the ZIP asset. The package must contain `Limusic.exe` and its deployed dependencies at the archive root.
+The launcher reads the latest full release from [Limusic Releases](https://github.com/lilman514/Limusic/releases). Use increasing tags in the form `limusic-v1.1.3`. Attach `LimusicLauncher.exe` and `Limusic-Windows-x64.zip` to the same release. The launcher uses the tag to compare versions and requires the SHA-256 digest GitHub reports for the ZIP asset. The package must contain `Limusic.exe` and its deployed dependencies at the archive root.
 
 ## Verify a published release
 
@@ -34,5 +34,5 @@ Run the integration check with a launcher built without a bundled ZIP so it must
 .\scripts\build-limusic-launcher.ps1 -Output build\OnlineLauncher.exe
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /platform:x64 /out:build\PublishedRelease.exe launcher\tests\PublishedRelease.cs
-.\build\PublishedRelease.exe build\OnlineLauncher.exe 1.1.2 build\release-check online build\desktop
+.\build\PublishedRelease.exe build\OnlineLauncher.exe 1.1.3 build\release-check online build\desktop
 ```

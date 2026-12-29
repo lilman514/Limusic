@@ -70,6 +70,7 @@
     <file alias="app/qml/components/home/AnimatedArtwork.qml">../app/qml/components/home/AnimatedArtwork.qml</file>
     <file alias="app/qml/components/home/HoverArtwork.qml">../app/qml/components/home/HoverArtwork.qml</file>
     <file alias="app/qml/components/home/ImmersiveBackground.qml">../app/qml/components/home/ImmersiveBackground.qml</file>
+    <file alias="app/qml/components/home/PlaybackBackdrop.qml">../app/qml/components/home/PlaybackBackdrop.qml</file>
     <file alias="app/qml/components/home/NavigationSidebar.qml">../app/qml/components/home/NavigationSidebar.qml</file>
     <file alias="app/qml/components/home/SidebarSearch.qml">../app/qml/components/home/SidebarSearch.qml</file>
     <file alias="app/qml/components/home/MediaCard.qml">../app/qml/components/home/MediaCard.qml</file>

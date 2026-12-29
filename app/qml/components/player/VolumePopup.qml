@@ -74,11 +74,12 @@ Popup {
             width: 15
             height: 15
             name: root.bar.volumeLevel > 0 ? "volume-2" : "volume-x"
-            color: root.bar.controlColor
+            color: root.bar.accentColor
         }
 
         Slider {
             id: slider
+            objectName: "barPopupSlider"
 
             anchors.fill: parent
             anchors.topMargin: 39

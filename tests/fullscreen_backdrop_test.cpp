@@ -287,6 +287,89 @@ private slots:
     QVERIFY(loader->property("item").value<QObject *>());
   }
 
+  void playerFollowsOnlyMatchingArtworkWithoutTheBackground() {
+    QQmlEngine engine;
+    QQmlPropertyMap appearance, state, playback, cover;
+    appearance.insert({{"backgroundQuality", "medium"}, {"immersiveBackground", false},
+                       {"animatedArtworkEnabled", true}, {"speed", 1}, {"saturation", 1},
+                       {"intensity", 1}, {"brightness", 0}});
+    state.insert({{"artworkIdle", false}, {"backgroundIdle", true}});
+    playback.insert({{"playing", true}, {"animatedArtworkUrl", ""}, {"crossfadeActive", false},
+                     {"track", QVariantMap{{"id", "track"}, {"thumbnail", "cover"}}}});
+    engine.rootContext()->setContextProperty("OrchardAppearance", &appearance);
+    engine.rootContext()->setContextProperty("OrchardWindowState", &state);
+    engine.rootContext()->setContextProperty("OrchardPlayback", &playback);
+    QVideoSink sink;
+    QImage image(32, 32, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    sink.setVideoFrame(QVideoFrame(image));
+    cover.insert("source", "detail-loop");
+    cover.insert("frameSink", QVariant::fromValue<QObject *>(&sink));
+    QQmlComponent cache(&engine);
+    cache.setData(R"(
+      import QtQuick
+      QtObject {
+        property string loop: ""
+        signal ready(string remote, string local)
+        signal failed(string remote, bool permanent)
+        function localUrl(remote) { return loop }
+        function cachedUrl(remote) { return loop }
+      })", QUrl());
+    QScopedPointer<QObject> videos(cache.create());
+    QVERIFY(videos);
+    engine.rootContext()->setContextProperty("OrchardArtworkVideos", videos.data());
+    QQuickWindow window;
+    window.resize(240, 240);
+    window.show();
+    QQuickItem &host = *window.contentItem();
+    QQmlComponent component(&engine, QUrl::fromLocalFile(
+        QStringLiteral(ORCHARD_SOURCE_DIR "/app/qml/components/home/PlaybackBackdrop.qml")));
+    QScopedPointer<QObject> root(component.createWithInitialProperties({
+        {"parent", QVariant::fromValue(&host)}, {"cover", QVariant::fromValue<QObject *>(&cover)},
+        {"detailThumbnail", "cover"}, {"playerVisible", true}}));
+    QVERIFY2(root, qPrintable(component.errorString()));
+    const auto accent = [&] { return root->property("trackAccent").value<QColor>(); };
+    QTRY_VERIFY_WITH_TIMEOUT(accent().blue() > accent().red() + 60, 2000);
+    QVERIFY(!root->property("visible").toBool());
+    QVERIFY(!root->property("running").toBool());
+    image.fill(Qt::red);
+    sink.setVideoFrame(QVideoFrame(image));
+    QTRY_VERIFY_WITH_TIMEOUT(accent().red() > accent().blue() + 60, 2000);
+    appearance.insert("animatedArtworkEnabled", false);
+    QCOMPARE(accent().alpha(), 0);
+    appearance.insert("animatedArtworkEnabled", true);
+    root->setProperty("detailThumbnail", "unrelated");
+    QCOMPARE(accent().alpha(), 0);
+    playback.insert("track", QVariantMap{{"id", "no-artwork"}});
+    QTRY_VERIFY_WITH_TIMEOUT(root->property("displayAccent").value<QColor>().alpha() > 0, 2000);
+    QCOMPARE(accent().alpha(), 0);
+    const auto loop = qEnvironmentVariable("LIMUSIC_TEST_COVER");
+    if (!loop.isEmpty()) videos->setProperty("loop", QUrl::fromLocalFile(loop).toString());
+    playback.insert("animatedArtworkUrl", "test-loop");
+    QVERIFY(!root->property("detailCover").toBool());
+    auto *player = root->findChild<QQuickItem *>("trackCover");
+    QVERIFY(player && player->property("shouldPlay").toBool());
+    if (!loop.isEmpty()) {
+      QTRY_VERIFY_WITH_TIMEOUT(accent().alpha() > 0, 5000);
+      const auto initial = accent();
+      const auto changed = [&] {
+        const auto value = accent();
+        return value.alpha() > 0 && (qAbs(initial.red() - value.red()) > 24
+            || qAbs(initial.blue() - value.blue()) > 24 || qAbs(initial.green() - value.green()) > 24);
+      };
+      QTRY_VERIFY_WITH_TIMEOUT(changed(), 15000);
+      qInfo() << "Animated player tint" << initial.name() << accent().name();
+    }
+    playback.insert("playing", false);
+    QVERIFY(!player->property("shouldPlay").toBool());
+    playback.insert("playing", true);
+    state.insert("artworkIdle", true);
+    QVERIFY(!player->property("shouldPlay").toBool());
+    state.insert("artworkIdle", false);
+    root->setProperty("playerVisible", false);
+    QVERIFY(!root->property("watchAccent").toBool());
+  }
+
   void qualitySetsWarpScaleAndFrameRate() {
     QQmlEngine engine;
     QQmlPropertyMap appearance;

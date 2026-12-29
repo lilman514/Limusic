@@ -28,7 +28,6 @@ import "../search"
 import "../../components/detail/heroTint.js" as HeroTint
 import Orchard
 import QtQuick
-import QtQuick.Window
 
 // Backdrop, sidebar, top bar and pages of the signed-in shell. Navigation state lives in HomeShell.
 Item {
@@ -98,42 +97,14 @@ Item {
     // Glass panels share one live texture of the scene.
     layer.enabled: true
 
-    // Moving the output into the queue keeps the loop and the backdrop on one clock.
-    Loader {
-        id: trackLoop
-        parent: scene.queueArtworkTarget || scene
-        anchors.fill: parent
-        opacity: scene.queueArtworkTarget ? 1 : 0
-        active: OrchardAppearance.animatedArtworkEnabled && !!OrchardPlayback.animatedArtworkUrl
-            && (!!scene.queueArtworkTarget || (immersive.visible && !scene.shell.fullscreenOpen && !immersive.detailCover))
-        sourceComponent: AnimatedArtwork {
-            source: OrchardPlayback.animatedArtworkUrl
-            radius: scene.queueArtworkTarget?.radius || 0
-            cachedOnly: !scene.queueArtworkTarget && !shouldPlay
-            playing: OrchardPlayback.playing && (!!scene.queueArtworkTarget || (immersive.running && !immersive.throttled))
-        }
-    }
-
-    ImmersiveBackground {
+    PlaybackBackdrop {
         id: immersive
-        readonly property var cover: (albumLoader.item || playlistLoader.item)?.motionCover
-        readonly property bool detailCover: !!cover?.frameSink && !scene.queueArtworkTarget
-            && (!OrchardPlayback.track.thumbnail || OrchardPlayback.track.thumbnail === scene.detailThumbnail()
-                || cover.source.toString() === OrchardPlayback.animatedArtworkUrl)
-        watchAccent: scene.visible && scene.shell.visible && !!scene.queueArtworkTarget
-            && OrchardPlayback.playing && !OrchardWindowState.artworkIdle
-        motionSink: detailCover ? cover.frameSink : OrchardPlayback.crossfadeActive && OrchardPlayback.crossfadeProgress >= 0.15
-            ? null : trackLoop.item?.frameSink ?? null
         anchors.fill: parent
-        source: OrchardAppearance.immersiveBackground ? (OrchardPlayback.track.thumbnail || scene.detailThumbnail()) : ""
-        visible: OrchardAppearance.immersiveBackground
-        throttled: OrchardWindowState.backgroundIdle
-        running: scene.shell.visible && visible && !videoAmbient.covering && (OrchardPlayback.playing || detailCover)
-            && scene.Window.window !== null && scene.Window.window.visibility !== Window.Minimized && scene.Window.window.visibility !== Window.Hidden
-        speed: OrchardAppearance.speed
-        intensity: OrchardAppearance.intensity
-        saturation: OrchardAppearance.saturation
-        brightness: OrchardAppearance.brightness
+        cover: (albumLoader.item || playlistLoader.item)?.motionCover ?? null
+        detailThumbnail: scene.detailThumbnail()
+        queueArtworkTarget: scene.queueArtworkTarget
+        playerVisible: scene.visible && scene.shell.visible && !scene.shell.fullscreenOpen
+        covered: videoAmbient.covering
     }
 
     // Use the viewed collection's palette across the whole shell, including

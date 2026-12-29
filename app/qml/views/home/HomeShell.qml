@@ -386,7 +386,7 @@ Item {
         coverInFlight: fullscreenLoader.item !== null && fullscreenLoader.item.visible
 
         backdrop: scene
-        // Pages scroll under the glass, so the capture tracks every repaint.
+        motionAccent: scene.immersive.trackAccent
         backdropLive: true
         queueOpen: root.queueOpen
         visible: !root.fullscreenCovering
@@ -445,7 +445,7 @@ Item {
                 backdrop: scene
                 backdropLive: true
                 motionArtwork: !root.fullscreenOpen
-                accentColor: scene.immersive.displayAccent.a > 0 ? scene.immersive.displayAccent : player.accentColor
+                accentColor: player.accentColor
                 inkColor: player.inkColor
                 enabled: root.queueOpen
                 onCloseRequested: root.queueOpen = false
@@ -464,7 +464,7 @@ Item {
 
         sourceComponent: Component {
             FullscreenPlayer {
-                accentColor: backdrop.motionAccent.a > 0 ? backdrop.motionAccent : player.accentColor
+                accentColor: backdrop.motionAccent.a > 0 ? backdrop.motionAccent : player.stillAccent
                 mixAccentColor: player.mixAccentColor
                 inkColor: player.inkColor
                 originRect: root.fullscreenOrigin

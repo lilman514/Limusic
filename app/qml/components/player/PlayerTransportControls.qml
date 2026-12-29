@@ -36,6 +36,7 @@ RowLayout {
 
         Button {
             id: transportButton
+            objectName: mainButton ? "barPlay" : ""
 
             required property string modelData
             readonly property bool modeButton: modelData === "shuffle" || modelData === "repeat"
@@ -129,7 +130,7 @@ RowLayout {
                 opacity: transportButton.enabled ? 1 : 0.4
                 scale: transportButton.mainButton && transportButton.down ? 0.94 : 1
 
-                Behavior on color { ColorAnimation { duration: 90 } }
+                Behavior on color { enabled: !bar.motionActive; ColorAnimation { duration: 90 } }
                 Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
             }
 
@@ -137,7 +138,7 @@ RowLayout {
                 name: transportButton.iconName
                 color: {
                     if (transportButton.mainButton)
-                        return bar.onAccentColor;
+                        return bar.playIconColor;
 
                     if (!transportButton.enabled)
                         return "#6b6f68";

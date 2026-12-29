@@ -388,6 +388,7 @@ bool verifyLyricsSource(QQmlEngine &engine, QTextStream &output);
 bool verifyWelcomeChoices(QQmlEngine &engine, QTextStream &output);
 bool verifyQueueEditing(QQmlEngine &engine, QTextStream &output);
 bool verifyVideoLayout(QQmlEngine &engine, QTextStream &output);
+bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &output);
 
 int main(int argc, char *argv[]) {
   QGuiApplication application(argc, argv);
@@ -424,6 +425,10 @@ int main(int argc, char *argv[]) {
     for (const auto &error : component.errors())
       output << error.toString() << '\n';
     output << "Orchard could not compile its QML entry point.\n";
+    return 1;
+  }
+  if (!verifyPlayerBarColors(engine, output)) {
+    output << "Player bar color check failed.\n";
     return 1;
   }
   if (!verifyScaleControls(engine, output)) {

@@ -69,6 +69,7 @@ qml_sources = [
   'app/qml/components/home/VideoAmbient.qml',
   'app/qml/components/home/HoverArtwork.qml',
   'app/qml/components/home/ImmersiveBackground.qml',
+  'app/qml/components/home/PlaybackBackdrop.qml',
   'app/qml/components/home/NavigationSidebar.qml',
   'app/qml/components/home/SidebarSearch.qml',
   'app/qml/components/home/MediaCard.qml',

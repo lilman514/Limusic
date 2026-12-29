@@ -58,6 +58,7 @@ Item {
 
     Slider {
         id: progress
+        objectName: "barProgress"
 
         x: row.stacked || row.bar.compact ? 0 : elapsed.width + 8
         y: row.stacked ? 0 : (row.height - height) / 2
@@ -93,6 +94,7 @@ Item {
                 }
 
                 MixDotFill {
+                    objectName: "barProgressFill"
                     anchors.fill: parent
                     fraction: progress.visualPosition
                     baseColor: bar.accentColor
@@ -153,7 +155,7 @@ Item {
         font.pixelSize: 10
         font.weight: Font.DemiBold
         font.features: { "tnum": 1 }
-        color: OrchardPlayback.crossfadeActive ? bar.mixAccentColor : bar.secondaryText
+        color: OrchardPlayback.crossfadeActive ? bar.mixAccentColor : bar.accentColor
         elide: Text.ElideRight
         Accessible.name: details
         ToolTip.text: details

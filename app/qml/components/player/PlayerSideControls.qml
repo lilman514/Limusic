@@ -38,6 +38,7 @@ RowLayout {
 
     LucideIcon {
         id: adaptiveMixIndicator
+        objectName: "barAutoMix"
         readonly property bool active: OrchardPlayback.djMixes || OrchardPlayback.djSessionActive
         readonly property bool supported: !OrchardConnect.controlling && (active || OrchardPlayback.djMixesAvailable)
         name: "sparkles"
@@ -52,7 +53,7 @@ RowLayout {
         ToolTip.text: !supported ? qsTr("Auto Mix unavailable") : !active ? qsTr("Auto Mix off")
                       : [qsTr("Auto Mix on"), OrchardPlayback.mixLabel || OrchardPlayback.adaptiveMix.status]
                         .filter(Boolean).join(" · ")
-        Behavior on color { ColorAnimation { duration: 150 } }
+        Behavior on color { enabled: !bar.motionActive; ColorAnimation { duration: 150 } }
         Behavior on opacity { NumberAnimation { duration: 150 } }
         HoverHandler { id: mixHover }
     }
@@ -99,6 +100,7 @@ RowLayout {
 
     Button {
         id: volumeButton
+        readonly property bool adjusting: volumePopup.visible || (!sideControls.useVolumePopup && (volume.hovered || volume.pressed))
 
         implicitWidth: bar.controlSize
         implicitHeight: bar.controlSize
@@ -122,12 +124,13 @@ RowLayout {
 
         VolumePopup {
             id: volumePopup
+            objectName: "barVolumePopup"
             bar: sideControls.bar
         }
 
         background: Rectangle {
             radius: width / 2
-            color: volumeButton.hovered ? "#1fffffff" : "transparent"
+            color: volumePopup.visible ? bar.tint(bar.accentColor, 0.2) : volumeButton.hovered ? "#1fffffff" : "transparent"
             border.color: volumeButton.activeFocus ? bar.primaryText : "transparent"
 
             Behavior on color { ColorAnimation { duration: 90 } }
@@ -137,7 +140,7 @@ RowLayout {
             // OrchardHome is supplied as a QQmlContext property by main.cpp.
             // qmllint disable unqualified
             name: bar.volumeLevel <= 0.001 ? "volume-x" : "volume-2"
-            color: bar.controlColor
+            color: volumeButton.adjusting ? bar.accentColor : bar.controlColor
             implicitWidth: 17
             implicitHeight: 17
         }
@@ -145,6 +148,7 @@ RowLayout {
 
     Slider {
         id: volume
+        objectName: "barVolume"
 
         visible: !sideControls.useVolumePopup
         Layout.preferredWidth: 72
@@ -181,6 +185,7 @@ RowLayout {
                 color: bar.trackColor
 
                 Rectangle {
+                    objectName: "barVolumeFill"
                     width: volume.visualPosition * parent.width
                     height: parent.height
                     radius: parent.radius
@@ -206,6 +211,7 @@ RowLayout {
 
     Button {
         id: queueButton
+        objectName: "barQueue"
 
         implicitWidth: bar.controlSize
         implicitHeight: bar.controlSize
@@ -224,7 +230,7 @@ RowLayout {
             color: bar.queueOpen ? bar.tint(bar.accentColor, queueButton.hovered ? 0.3 : 0.2) : queueButton.hovered ? "#1fffffff" : "transparent"
             border.color: queueButton.activeFocus ? bar.primaryText : "transparent"
 
-            Behavior on color { ColorAnimation { duration: 90 } }
+            Behavior on color { enabled: !bar.motionActive; ColorAnimation { duration: 90 } }
         }
 
         contentItem: LucideIcon {

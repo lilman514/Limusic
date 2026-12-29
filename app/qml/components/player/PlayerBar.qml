@@ -50,8 +50,19 @@ Item {
     property bool coverInFlight: false
     readonly property var artPalette: artworkPalette.palette
 
-    readonly property color accentColor: theme.accent
-    readonly property color onAccentColor: theme.onAccent
+    // The frame sampler already smooths motion. Keep the application theme on the still palette.
+    property color motionAccent: "transparent"
+    // Fade the live tint with the outgoing queue cover.
+    readonly property real motionWeight: !motionAccent.a ? 0 : OrchardPlayback.crossfadeActive
+        ? Math.max(0, 1 - OrchardPlayback.crossfadeProgress / 0.15) : 1
+    readonly property bool motionActive: motionWeight > 0
+    readonly property color stillAccent: theme.accent
+    readonly property color accentColor: motionActive ? Qt.tint(stillAccent, Qt.alpha(motionAccent, motionWeight)) : stillAccent
+    readonly property color playIconColor: {
+        const lin = (c) => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        const luminance = 0.2126 * lin(accentColor.r) + 0.7152 * lin(accentColor.g) + 0.0722 * lin(accentColor.b);
+        return luminance > 0.18 ? "#121212" : "#ffffff";
+    }
     readonly property color inkColor: theme.ink
     // The next song's accent, lifted so dots read on the dark track.
     readonly property color mixAccentColor: {
@@ -167,26 +178,17 @@ Item {
         id: theme
 
         readonly property color accentTarget: root.paletteColor("accent", [240, 238, 231])
-        // Thin outlined glyphs need more contrast than the palette's tinted onAccent gives.
-        readonly property color onAccentTarget: {
-            const lin = (c) => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-            const luminance = 0.2126 * lin(accentTarget.r) + 0.7152 * lin(accentTarget.g) + 0.0722 * lin(accentTarget.b);
-            return luminance > 0.18 ? "#121212" : "#ffffff";
-        }
         readonly property color inkTarget: root.paletteColor("ink", [11, 13, 10])
         property color accent
-        property color onAccent
         property color ink
 
         visible: false
         onAccentTargetChanged: fade.restart()
-        onOnAccentTargetChanged: fade.restart()
         onInkTargetChanged: fade.restart()
         // Feeds the "match the album art" accent; transparent tells settings to fall back.
         onAccentChanged: OrchardAppearance.artworkAccent = artworkPalette.ready ? accent : "transparent"
         Component.onCompleted: {
             accent = accentTarget;
-            onAccent = onAccentTarget;
             ink = inkTarget;
         }
 
@@ -194,7 +196,6 @@ Item {
             id: fade
 
             ColorAnimation { target: theme; property: "accent"; to: theme.accentTarget; duration: 600; easing.type: Easing.OutCubic }
-            ColorAnimation { target: theme; property: "onAccent"; to: theme.onAccentTarget; duration: 600; easing.type: Easing.OutCubic }
             ColorAnimation { target: theme; property: "ink"; to: theme.inkTarget; duration: 600; easing.type: Easing.OutCubic }
         }
     }
@@ -238,7 +239,6 @@ Item {
     }
 
     // Accent wash over the ink, heaviest behind the artwork. Low enough alpha that white text still reads.
-    // Tracks theme.accent, so it rides the same 600ms fade as everything else. Mood lighting, basically.
     Rectangle {
         anchors.fill: parent
         radius: root.cornerRadius
