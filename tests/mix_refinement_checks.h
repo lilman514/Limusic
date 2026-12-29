@@ -56,11 +56,44 @@ void PlaybackRecoveryTest::mixRefinementRanking() {
     QVERIFY2(!rejection(first, worse, 2.).isEmpty(), qPrintable(i.key()));
   }
 
+  QJsonObject early{{"strategy", "energy blend"}, {"outgoingStart", 100},
+                    {"longestOverlap", 2.}, {"overlapSeconds", 2.}};
+  auto freeSwap = early;
+  freeSwap["mixMethod"] = "stem_exchange";
+  freeSwap["stemMix"] = true;
+  freeSwap["separator"] = "umxhq";
+  freeSwap["drumsAt"] = 2.;
+  freeSwap["musicAt"] = 3.7;
+  freeSwap["stemAffinity"] = .80;
+  freeSwap["longestOverlap"] = 1.3;
+  freeSwap["overlapSeconds"] = 1.3;
+  QVERIFY(mixcomparison::merit(freeSwap) > mixcomparison::merit(early));
+  QCOMPARE(rejection(early, freeSwap, 2.), QStringLiteral("keep unclocked blend"));
+
   auto exchange = longer;
   exchange["mixMethod"] = "stem_exchange";
   exchange["mixBeats"] = 16;
   exchange["cuePass"] = 2;
   exchange["incomingCue"] = 8.;
+  auto extended = exchange;
+  extended["loopBeats"] = 16;
+  first["levelError"] = .11;
+  first["bassError"] = .08;
+  extended["levelError"] = .12;
+  extended["bassError"] = .09;
+  QVERIFY(rejection(first, extended, 2.).isEmpty());
+  for (const auto &loss : {QJsonObject{{"levelError", .16}}, QJsonObject{{"bassError", .13}},
+                           QJsonObject{{"lockedRun", 2.}}, QJsonObject{{"sharedBeats", 6}}}) {
+    auto rough = extended;
+    rough.insert(loss.begin().key(), loss.begin().value());
+    QCOMPARE(rejection(first, rough, 2.), QStringLiteral("loop continuity or dynamics"));
+  }
+  mixcomparison::Auditions alternate;
+  alternate.round = 2;
+  const auto next = alternate.next({{"avoidStemExchange", true}}, first, 3, 2.);
+  QVERIFY(next["avoidStemExchange"].toBool());
+  QVERIFY(!next.contains("loopBars"));
+
   auto phrase = exchange;
   phrase["sectionRank"] = 0;
   phrase["sectionShift"] = -3.2;

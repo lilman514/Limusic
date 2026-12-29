@@ -250,6 +250,18 @@ void DjSession::complete(const AuthManager *auth) {
     QSettings().setValue(settingsGroup + "edges", edges);
 }
 
+bool DjSession::avoidStemExchange(const AuthManager *auth, const QString &pair) const {
+  if (auth && auth->accountSwitching()) return false;
+  const auto group = active || !auth ? settingsGroup : ratingGroup(djProfile(auth));
+  if (group.isEmpty()) return false;
+  const auto ratings = QSettings().value(group + "ratingDetails").toMap();
+  const auto record = ratings.value(pair).toMap();
+  const auto vote = record.value("vote");
+  const auto method = record.value("voteMethod", record.value("method"));
+  return method == "stem_exchange" && vote.typeId() == QMetaType::Int &&
+         (vote.toInt() == 1 || vote.toInt() == 2);
+}
+
 bool DjSession::rate(int vote) {
   if ((!active && !transition.value("playlist").toBool()) || transition.isEmpty() ||
       vote < 0 || vote > 5 || vote == transition.value("vote").toInt()) return false;
@@ -259,7 +271,7 @@ bool DjSession::rate(int vote) {
   transition.insert("vote", vote);
   if (!settingsGroup.isEmpty()) {
     djratings::saveRatings(settingsGroup, votes);
-    djratings::saveDetails(settingsGroup, key, transition);
+    djratings::saveDetails(settingsGroup, key, transition, true);
   }
   return true;
 }
@@ -274,7 +286,7 @@ bool DjSession::rateFactor(const QString &transitionId, const QString &factor, i
   else factors.insert(factor, score);
   transition.insert("factors", factors);
   const auto key = pairKey(transition.value("from").toMap(), transition.value("to").toMap());
-  if (!settingsGroup.isEmpty()) djratings::saveDetails(settingsGroup, key, transition);
+  if (!settingsGroup.isEmpty()) djratings::saveDetails(settingsGroup, key, transition, false);
   return true;
 }
 

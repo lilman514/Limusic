@@ -62,6 +62,7 @@ inline Audio renderApproach(const Audio &a, const Audio &b, const Edge &x, const
     Overlap other;
     other.budgetMs=budget;
     other.deepMix=first.deepMix;
+    other.avoidStemExchange=first.avoidStemExchange;
     other.refinementRound=first.refinementRound;
     other.fineTune=first.fineTune;
     other.measureTiming=first.measureTiming;

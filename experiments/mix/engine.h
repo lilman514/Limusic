@@ -140,7 +140,7 @@ struct Overlap {
     std::vector<int> entryOffsets;
     int selected = 0;
     double drumsAt = -1, musicAt = -1, stemAffinity = 0;
-    bool deepMix = false;
+    bool deepMix = false, avoidStemExchange = false;
     int refinementRound = 0, loopBars = 0;
     bool reusedStems = false, fineTune = false;
     bool outgoingVoiceMeasured = false;

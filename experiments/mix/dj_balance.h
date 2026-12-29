@@ -82,6 +82,7 @@ inline Balance balance(const Audio &dryA, const Audio &dryB, const Audio &a, con
     }
     const double noise = .0001 * (end - start) / 2;
     const auto support = [&](double main, double part) {
+        if (focus<=0.) return 1.;
         // A sustained second part should sit about 5 dB under the main deck.
         // Limit makeup gain and leave noise or missing material alone.
         const double present = ease((part - .25*noise) / (held ? 1.25*noise : 2*noise));

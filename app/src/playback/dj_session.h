@@ -44,6 +44,7 @@ struct DjSession {
     transition.clear();
     return true;
   }
+  bool avoidStemExchange(const AuthManager *auth, const QString &pair) const;
   bool rate(int vote);
   bool rateFactor(const QString &transitionId, const QString &factor, int score);
 };

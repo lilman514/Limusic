@@ -135,7 +135,7 @@ bool vocalBridge(Audio &left, const Audio &right, const Edge &x, const Edge &y, 
     trial.lineTimings = "[[],[]]";
     if (!separatePair(left,right,center,period,a,b,trial,{})) return false;
     report.reusedStems = trial.reusedStems;
-    if (!unlocked::render(left,right,a,b,center,period,trial,friction) &&
+    if ((report.avoidStemExchange || !unlocked::render(left,right,a,b,center,period,trial,friction)) &&
         (!pulse || !bridge::render(left,right,a,b,center,period,trial,friction))) return false;
     trial.budgetMs = report.budgetMs;
     report = std::move(trial);

@@ -205,7 +205,7 @@ void AdaptiveMixController::failPair(const QString &pair, const QString &message
 void AdaptiveMixController::prepare(const QString &pair, const QUrl &outgoing,
                                     const QUrl &incoming, double duration, double position,
                                     const QVariantMap &currentTrack, const QVariantMap &nextTrack,
-                                    int, bool albumSequential) {
+                                    int, bool albumSequential, bool avoidStemExchange) {
   if (pair == m_pair || !enabled()) return;
   clear();
   m_preparing = m_previewPair = true;
@@ -227,6 +227,7 @@ void AdaptiveMixController::prepare(const QString &pair, const QUrl &outgoing,
   request["fadeSeconds"] = 6;
   request["style"] = mixStyleChoice();
   request["intensity"] = m_intensity;
+  if (m_djMode && avoidStemExchange) request["avoidStemExchange"] = true;
   if (m_lineTimings && mixStyleChoice() == "dj")
     djwords::append(request, m_lineTimings(currentTrack["id"].toString()),
                     m_lineTimings(nextTrack["id"].toString()), duration);

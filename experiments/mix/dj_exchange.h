@@ -42,6 +42,13 @@ struct Timbre {
     }
 };
 
+// Boost a quiet deck only while it owns a featured part. A bed of
+// residual sound must not be lifted back over the handoff.
+inline double exchangeSupport(const Envelope &g) {
+    const auto featured=[](const Gains &f) { return std::max({f.rhythm,f.tone,f.bass,f.lead}); };
+    return ease((std::min(featured(g.left),featured(g.right))-.55)/.35);
+}
+
 struct Exchange {
     double drums=-1, music=-1, affinity=0;
     double kitSupport=.68, musicSupport=-1.;
@@ -73,17 +80,26 @@ struct Exchange {
     }
 
     Envelope curve(const Sustain &span, double t, double center, double beat, double common,
-                   double vocalA, double vocalB) const {
+                   double vocalA, double vocalB, bool singleKit=false) const {
         const auto stage=[common](double u, double v) {
             const double norm=1./std::sqrt(std::max(1.,u*u+v*v+2.*common*u*v));
             return std::array{u*norm,v*norm};
         };
         const double in=ease((t-span.start)/beat), out=ease((span.finish-t)/beat);
-        const double rhythm=ease(.5+(t-drums)/(.50*beat));
         const double tone=ease(.5+(t-music)/(.55*beat));
         const double low=ease(1.+(t-center+.002)/.024)*std::numbers::pi/2;
         const double pad=musicSupport<0. ? .09+.33*span.color : musicSupport;
-        const auto kit=stage(std::lerp(1.,kitSupport*out,rhythm),std::lerp(kitSupport*in,1.,rhythm));
+        const auto kit=[&] {
+            if (singleKit) {
+                // Finish the equal-power handoff ahead of the hit, inside the 0.28-beat gate margin.
+                const double finish=drums-std::min(.040,.13*beat);
+                if (t>=finish) return std::array{0.,1.};
+                const double angle=ease(1.+(t-finish)/(.15*beat))*std::numbers::pi/2.;
+                return stage(std::cos(angle),std::sin(angle));
+            }
+            const double rhythm=ease(.5+(t-drums)/(.50*beat));
+            return stage(std::lerp(1.,kitSupport*out,rhythm),std::lerp(kitSupport*in,1.,rhythm));
+        }();
         const auto bed=stage(std::lerp(1.,pad*out,tone),std::lerp(pad*in,1.,tone));
         const auto sub=stage(std::cos(low),std::sin(low));
         const auto voice=stage(vocalA,vocalB);

@@ -112,7 +112,7 @@ public:
   void prepare(const QString &pair, const QUrl &outgoing, const QUrl &incoming,
                double duration, double position, const QVariantMap &currentTrack,
                const QVariantMap &nextTrack, int fadeSeconds,
-               bool albumSequential);
+               bool albumSequential, bool avoidStemExchange = false);
   void failPair(const QString &pair, const QString &message);
   void clear();
 signals:

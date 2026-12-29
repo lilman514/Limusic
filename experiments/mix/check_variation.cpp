@@ -11,6 +11,7 @@
 #include "dj_sections.h"
 #include "dj_report.h"
 #include "check_melody.h"
+#include "check_locked_exchange.h"
 #include "check_unlocked_exchange.h"
 #include "check_remix_sections.h"
 #include "check_vocal_exit.h"
@@ -462,15 +463,14 @@ int main(int argc,char **argv) {
     require(checkTune() && checkTrade() && checkInterlude() && checkLoop(),"pitch, tempo and alternating parts");
     require(checkWaveform() && checkPhrase() && checkBridgeFallback(),"stereo stem and phrase entry timing");
     require(checkUnlockedExchange(),"unclocked exchange");
+    require(checkLockedExchange(),"locked exchange drum handoff and balance");
     earlierBars();
-    remixChecks();
-    remixSelection();
+    remixChecks(); remixSelection();
     melodicEntry();
     vocalFade(); activeLead();
     checkVocalExit<Decks>(require);
     lateGate();
-    verify(true,argc>1?argv[1]:nullptr);
-    verify(false,argc>2?argv[2]:nullptr);
+    verify(true,argc>1?argv[1]:nullptr); verify(false,argc>2?argv[2]:nullptr);
     Decks hits(false);
     for (int i=0; i<int(hits.b.size()); ++i) {
         const float burst=(i % (rate/2))<rate/6 ? .25f : .085f;

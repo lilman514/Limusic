@@ -38,6 +38,16 @@ inline int kitAttack(const Audio &kit, double at) {
     return onset;
 }
 
+inline const char *exchangeCheck(const MixTrial &trial, const MixTrial &ref, double beat, double through) {
+    // Meter bins are 100 ms. A brief swap needs a cleaner sum than the compact mix.
+    if (through+.1 < 4.*beat) return "broken exchange";
+    const bool sustained = trial.shared>=8 && trial.lockedRun+.1>=8.*beat;
+    if (!sustained && (trial.level>ref.level || trial.bass>ref.bass ||
+                       trial.level+trial.bass+.02>ref.level+ref.bass)) return "short exchange";
+    if (trial.level>ref.level+.05 || trial.bass>ref.bass+.05) return "uneven exchange";
+    return nullptr;
+}
+
 inline const char *bridgeCheck(const MixTrial &trial, const MixTrial &ref,
                               const Audio &a, const Audio &b, double center, double beat,
                               double through, double compatibility) {

@@ -50,7 +50,7 @@ inline void saveRatings(const QString &group, const QVariantMap &ratings) {
   settings.setValue(group + "ratings", binary);
 }
 
-inline void saveDetails(const QString &group, const QString &key, const QVariantMap &transition) {
+inline void saveDetails(const QString &group, const QString &key, const QVariantMap &transition, bool overall) {
   QSettings settings;
   // Attach evidence only to the render the listener rated. A replay or
   // another background plan must never relabel earlier feedback.
@@ -64,6 +64,11 @@ inline void saveDetails(const QString &group, const QString &key, const QVariant
                               "remixOutgoing", "remixFrom", "remixTo", "tradePart", "tradeFrom", "tradeTo",
                               "interludeFrom", "interludeTo", "interludeBeats", "loopBeats"})
       if (transition.contains(field)) record.insert(field, transition.value(field));
+    // A factor edit on a replay must not assign an inherited star vote to the new method.
+    if (record.value("vote").toInt()) {
+      const auto source = overall ? transition : details.value(key).toMap();
+      record.insert("voteMethod", source.value("voteMethod", source.value("method")).toString());
+    }
     details.insert(key, record);
   }
   settings.setValue(group + "ratingDetails", details);

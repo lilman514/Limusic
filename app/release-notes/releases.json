@@ -1,5 +1,27 @@
 [
   {
+    "version": "1.1.1",
+    "date": "2026-12-29",
+    "title": "Smoother Auto Mix transitions",
+    "sections": [
+      {
+        "title": "Mixing",
+        "items": [
+          "Stem exchanges pass the beat from one drum track to the other and keep fading parts from jumping back up in volume.",
+          "Auto Mix checks how evenly both songs play together before choosing a stem exchange or a longer loop.",
+          "An Early Blend stays in place when a proposed stem exchange has no shared beat."
+        ]
+      },
+      {
+        "title": "Your ratings",
+        "items": [
+          "Give a stem exchange or loop remix one or two stars overall and Auto Mix will try a different technique the next time those songs play in the same order.",
+          "Your ratings stay on this device. Changing a category score keeps the overall rating attached to the mix you rated."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.0",
     "date": "2026-12-29",
     "title": "Auto Mix",

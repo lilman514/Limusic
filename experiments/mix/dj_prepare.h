@@ -26,6 +26,7 @@ inline Overlap prepareOverlap(const QJsonObject &req, int pass, bool dj, const B
                               double offset, const QElapsedTimer &elapsed) {
     Overlap overlap;
     overlap.deepMix = pass > 0;
+    overlap.avoidStemExchange = dj && req["avoidStemExchange"].toBool();
     overlap.refinementRound = std::max(0,pass);
     if (pass>0 && p.beats>=8 && p.bpm>0.) {
         const auto gates=req["stemTiming"].toObject();
@@ -40,7 +41,7 @@ inline Overlap prepareOverlap(const QJsonObject &req, int pass, bool dj, const B
     overlap.budgetMs = pass == 0 ? 0 : int(std::clamp(budget, 0., 55000.));
     if (dj && p.beats >= 8 && p.bpm > 0) {
         const int bars=req["loopBars"].toInt();
-        if (pass>0 && p.swap && (bars==4 || bars==8 || bars==16)) overlap.loopBars=bars;
+        if (pass>0 && p.swap && !overlap.avoidStemExchange && (bars==4 || bars==8 || bars==16)) overlap.loopBars=bars;
         overlap.outgoingOrigin = offset+p.start;
         if (pass>0) {
             overlap.outgoingPhrases=phraseHints(req["outgoingPhrases"].toArray(),total);

@@ -58,7 +58,7 @@ struct Auditions {
       const double spread = std::abs(best["musicAt"].toDouble()-best["drumsAt"].toDouble());
       request.insert("extendSection", beats > 0. &&
           (best["lockedRun"].toDouble()*beats < 12. || (spread>0. && spread*beats<8.)));
-      if (beats>0. && left>22. && round%3==0)
+      if (beats>0. && left>22. && round%3==0 && !base["avoidStemExchange"].toBool())
         request.insert("loopBars", 4 << (((round-1)/3)%3));
     }
     request.insert("position", position);
@@ -138,6 +138,18 @@ inline QString rejection(const QJsonObject &a, const QJsonObject &b, double posi
   if (position < 0. || !std::isfinite(position) ||
       std::min(a["outgoingStart"].toDouble(), b["outgoingStart"].toDouble()) <= position + freezeSeconds)
     return QStringLiteral("too close or paused");
+  if (b["mixMethod"].toString() == "stem_exchange") {
+    const double bpm = b["targetBpm"].toDouble();
+    // A separated phrase alone cannot establish a shared clock for an Early Blend.
+    if (bpm <= 0. && a["strategy"].toString() == "energy blend" && !a["stemMix"].toBool())
+      return QStringLiteral("keep unclocked blend");
+    if (b["loopBeats"].toInt() > 0 &&
+        (bpm <= 0. || b["sharedBeats"].toInt() < 8 || (b["lockedRun"].toDouble()+.1)*bpm < 480. ||
+         b["levelError"].toDouble() > a["levelError"].toDouble(.1) + .025 ||
+         b["bassError"].toDouble() > a["bassError"].toDouble(.07) + .025 ||
+         pressure(b) > pressure(a) + .01))
+      return QStringLiteral("loop continuity or dynamics");
+  }
   if (b["mixMethod"].toString() == "drum_bridge") {
     const double bpm = b["targetBpm"].toDouble();
     if (!b["bridgeVerified"].toBool() || bpm <= 0. || b["sharedBeats"].toInt() < 8 ||

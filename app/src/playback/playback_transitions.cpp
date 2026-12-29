@@ -310,7 +310,8 @@ void PlaybackController::maybeStartCrossfade() {
       next.insert("durationSeconds", m_nextPlayer->duration() / 1000.0);
     m_adaptiveMix.prepare(pair, m_player->source(), m_nextPlayer->source(),
                           actualDuration, position(), m_track, next,
-                          m_crossfadeDuration, false);
+                          m_crossfadeDuration, false,
+                          (djSessionActive() || m_djMixes) && m_dj.avoidStemExchange(m_auth, pair));
     return;
   }
   const bool adaptive = timing.kind == MixTiming::Rendered;

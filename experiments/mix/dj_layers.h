@@ -161,8 +161,8 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
                                borrowed ? &interlude.stage : hybrid ? &mash.stage :
                                returning ? &trade.stage : &alternatives[pass-standard];
         const auto method = variant ? base : stage ? stage->method : treatments[pass];
-        // Staggered options need a reference even if no standard long
-        // treatment was eligible for this particular pair.
+        const bool basicExchange = !variant && method.method==Method::Exchange &&
+                                   method.arrangement==Arrangement::Standard;
         if (compact<0 && method.sustained()) compact=report.winner;
         if (method.melody() && !melodyReady) continue;
         if (!stage && !pair.allows(method,room)) continue;
@@ -221,7 +221,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
             if (method.melody())
                 return MelodySwap::curve(exchange,sustain,t,center,beat,common,vocalA,vocalB);
             if (method.method==Method::Exchange) {
-                auto g=exchange.curve(sustain,t,center,beat,common,vocalA,vocalB);
+                auto g=exchange.curve(sustain,t,center,beat,common,vocalA,vocalB,basicExchange);
                 if (hybrid) mash.apply(g,t,beat);
                 else if (returning) trade.apply(g,t,common);
                 else remix.apply(g,t,beat,common);
@@ -343,19 +343,17 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
         const double columns = double(DeckDiagram::count)/left.size();
         Together together;
         constexpr int step = rate / 50;
-        // Explore the supporting deck's level independently of the vocal
-        // and bass gates. Only the measured audible portion earns credit.
-        const double focus = report.fineTune && method.separated()
-            ? .76+.56*explore : 1.;
+        const double focus = report.fineTune && method.separated() ? .76+.56*explore : 1.;
         std::vector<Balance> gains(1);
-        // Leave the first kick room. Fast makeup gain can otherwise boost
-        // the departing kit back into the attack on a full-phrase bridge.
+        // Leave the first kick room on a full-phrase bridge.
         const bool fullKit=method.method==Method::Bridge && method.beats>16;
         for (int i = step; i < int(left.size())+step; i += step) {
             const double t=double(i)/rate;
             const double support=fullKit ? 1.-.48*ease(1.-std::abs(t-center)/(.55*beat)) : 1.;
+            const auto g=curve(t);
+            const double presence=basicExchange ? exchangeSupport(g) : 1.;
             gains.push_back(balance(left, right, drumsA, drumsB, i, beat, common, center,
-                                    curve(t).overlap, method.sustained(),focus*support));
+                                    g.overlap, method.sustained(),focus*support*presence));
         }
         if (ai && (method.separated() || isolate)) {
             smoothLeadBalance(gains,exit.start,exit.finish,&Balance::a);
@@ -424,6 +422,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
         if (method.sustained()) {
             if (!sustain.compatible(drumsA,drumsB,beat,friction)) trial.veto = "harmony";
             const auto &shortMix = report.trials[compact];
+            if (basicExchange && !trial.veto) trial.veto=exchangeCheck(trial,shortMix,beat,together.through*.1);
             if (method.method==Method::Bridge && !trial.veto)
                 trial.veto=bridgeCheck(trial,shortMix,kitA,kitB,center,beat,together.through*.1,sustain.compatibility);
             if (borrowed) interlude.compare(trial,beat);
@@ -433,6 +432,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
                 MelodySwap::compare(trial,remix,remix.outgoing ? right : left,output,best,beat);
             else if (method.method==Method::Exchange && !variant && !stage)
                 remix.compare(trial,shortMix,output,exchanges.at(int(method.beats)/4));
+            if (report.avoidStemExchange && std::string_view(method.name)=="stem_exchange") trial.veto="listener rating";
             double credit = sustain.preference(trial,shortMix,beat,together.through*.1,exchange.affinity);
             if (method.method==Method::Bridge && credit>=0)
                 credit=std::max(0.,credit-.35); // Require a clear advantage over the compact mix.

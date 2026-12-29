@@ -15,6 +15,7 @@ The launcher contains the player and checks GitHub for updates each time you ope
 - Turn on **Auto Mix** in the queue to plan transitions while music plays. The sparkle in the player shows its status.
 - Keep your playlist in order, or choose **Mix order** to rearrange upcoming songs. Start an Auto Mix session from a song or a playlist to find more music as you listen.
 - Open the mix visualizer to see the current track in blue and the next in red. Hide it without changing playback. Rate a transition after you hear it.
+- Give a stem exchange or loop remix one or two stars overall to skip that family of mixes for those two songs in that order. Ratings stay on this device.
 - Choose **Smart fade**, a **Fixed** crossfade or **Off** in Playback settings if you prefer simpler transitions.
 - With animated art enabled, the background follows the colors of supported moving covers.
 

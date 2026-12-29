@@ -140,6 +140,16 @@ def exercise(root, worker, separator):
     assert aligned["mixMethod"] == "beat_cut" and not aligned["stemMix"], aligned
     assert independent["mixCandidates"] > 1 and independent["stemMix"], independent
 
+    if separator == "umxhq":
+        # A loop request cannot override the listener's choice on a later pass.
+        retry = dict(jobs[1], refinePass=3, auditionRound=3, loopBars=4, avoidStemExchange=True)
+        (alternate, audio), = evaluate(worker, [retry])
+        assert audio and "mixMethod" in alternate and alternate["mixMethod"] != "stem_exchange", alternate
+        assert not alternate.get("loopBeats")
+        for trial in alternate["mixTrials"]:
+            assert trial["method"] != "stem_exchange" or trial["veto"] == "listener rating", trial
+        check_output(root, *PAIRS[1], alternate, audio)
+
     standard = dict(jobs[1], style="balanced")
     unlocked = dict(fixtures.request(root, "steady", "far"), style="dj", measureTiming=True)
     for dj, (info, pcm) in enumerate(evaluate(worker, [standard, unlocked])):
