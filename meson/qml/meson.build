@@ -4,6 +4,7 @@ qml_sources = [
   'app/qml/components/settings/LyricsProvidersSection.qml',
   'app/qml/components/player/LyricsSourceButton.qml',
   'app/qml/Main.qml',
+  'app/qml/StartupUpdate.qml',
   'app/qml/components/settings/SettingsSection.qml',
   'app/qml/components/settings/SettingsSegmented.qml',
   'app/qml/components/settings/MirrorOrderList.qml',

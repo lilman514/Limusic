@@ -61,13 +61,15 @@ WelcomePage {
 
     WelcomeRow {
         visible: OrchardUpdates.managed
-        title: qsTr("Download updates automatically")
-        hint: qsTr("New versions install the next time Limusic starts.")
+        id: updates
+        title: Qt.platform.os === "windows" ? qsTr("Update on startup") : qsTr("Download updates automatically")
+        hint: Qt.platform.os === "windows" ? qsTr("Check on launch. You can skip any update.")
+                                           : qsTr("New versions install the next time Limusic starts.")
 
         SettingsSwitch {
             checked: OrchardUpdates.autoUpdate
             onToggled: OrchardUpdates.setAutoUpdate(checked)
-            Accessible.name: qsTr("Download updates automatically")
+            Accessible.name: updates.title
         }
     }
 }

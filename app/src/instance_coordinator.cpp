@@ -91,13 +91,13 @@ InstanceCoordinator::InstanceCoordinator()
   });
 }
 
-InstanceCoordinator::StartResult InstanceCoordinator::start(const QStringList &arguments) {
+InstanceCoordinator::StartResult InstanceCoordinator::start(const QStringList &arguments, int handoffWaitMs) {
   if (!QDir().mkpath(dataDirectory())) {
     qWarning("Could not create Limusic's instance directory");
     return StartResult::Failed;
   }
 
-  if (!m_lock.tryLock(0)) {
+  if (!m_lock.tryLock(handoffWaitMs)) {
     // The first launch may still be opening its socket. Give it a moment to
     // answer before declaring that the window has gone on a coffee break.
     for (int attempt = 0; attempt < 20; ++attempt) {

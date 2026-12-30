@@ -1,8 +1,10 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,7 +31,7 @@ namespace LimusicLauncher
         private string tag = "limusic-v1.10.0";
         private string location = Cdn;
         private bool offline, stall, cancelled, badDigest;
-        private int assets;
+        private int requests, assets;
 
         [STAThread]
         private static int Main()
@@ -41,6 +43,7 @@ namespace LimusicLauncher
                     && ReleaseFeed.ParseVersion("limusic-v1.10.0-beta") == null
                     && ReleaseFeed.ParseVersion("limusic-v01.10.0") == null, "release tag format");
                 TestInstall().GetAwaiter().GetResult();
+                TestLaunch();
                 TestSkip();
                 return 0;
             }
@@ -60,6 +63,7 @@ namespace LimusicLauncher
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
+            ++requests;
             string url = request.RequestUri.AbsoluteUri;
             if (url == Api)
             {
@@ -98,7 +102,7 @@ namespace LimusicLauncher
         {
             using (var feed = new ReleaseFeed(this))
             {
-                var release = await feed.Latest(cancel);
+                var release = await feed.FetchLatest(cancel);
                 await Install.Install(feed, release, _ => { }, stage ?? (() => { }), cancel);
             }
         }
@@ -116,9 +120,20 @@ namespace LimusicLauncher
 
         private static async Task TestInstall()
         {
+            Check(!Program.OpenInstalled(Install, ReleaseFeed.ReadBundle(), _ => { }),
+                "a fresh download needs installation");
             var offline = new LauncherTests { offline = true };
-            await offline.UpdateFromFeed();
-            Check(offline.assets == 0 && Install.Current() == Bundle, "offline embedded install");
+            using (var feed = new ReleaseFeed(offline))
+            {
+                var release = await feed.Latest(None);
+                await Install.Install(feed, release, _ => { }, () => { }, None);
+            }
+            Check(offline.requests == 0 && Install.Current() == Bundle, "offline embedded install without any request");
+            Version launched = null;
+            Check(Program.OpenInstalled(Install, ReleaseFeed.ReadBundle(), v => launched = v) && launched == Bundle,
+                "installed bundle opens without a setup window");
+            Check(!Program.OpenInstalled(Install, new ReleaseFeed.Release { tag_name = "limusic-v1.10.0" }, _ => { }),
+                "a newer embedded package needs installation");
             await new LauncherTests { location = "https://example.org/asset" }.ExpectRejection("unexpected redirect");
             await new LauncherTests { badDigest = true }.ExpectRejection("incorrect digest");
             using (var stream = new MemoryStream())
@@ -154,11 +169,74 @@ namespace LimusicLauncher
             var older = new LauncherTests { tag = "limusic-v1.8.0" };
             await older.UpdateFromFeed();
             Check(older.assets == 0 && Install.Current() == Update, "no downgrade");
+            Check(Program.OpenInstalled(Install, ReleaseFeed.ReadBundle(), v => launched = v) && launched == Update,
+                "old download directly opens the newest complete installation");
+            Check(!Program.OpenInstalled(Install, null, _ => { }), "unbundled build uses the feed");
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern IntPtr CommandLineToArgvW(string commandLine, out int count);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr LocalFree(IntPtr value);
+
+        private static void TestLaunch()
+        {
+            string versions = Path.Combine(Root, "versions");
+            string directory = Path.Combine(versions, "limusic-v1.10.0");
+            var args = new[] { "orchard://watch?v=123&list=456", "", "Música", @"C:\A path\", "a\\\"b", "tail\\\\" };
+            var info = Install.Player(Update, args);
+            Check(info.FileName == Path.Combine(directory, "Limusic.exe") && info.WorkingDirectory == directory
+                && !info.UseShellExecute, "direct player target and working directory");
+            int count;
+            var words = CommandLineToArgvW("\"" + info.FileName + "\" " + info.Arguments, out count);
+            if (words == IntPtr.Zero) throw new InvalidOperationException("Could not parse command line");
+            try
+            {
+                var decoded = Enumerable.Range(1, count - 1)
+                    .Select(i => Marshal.PtrToStringUni(Marshal.ReadIntPtr(words, i * IntPtr.Size)));
+                Check(decoded.SequenceEqual(args), "Windows argument round trip including links and quotes");
+            }
+            finally { LocalFree(words); }
+
+            const string old = @"C:\Music Apps\LimusicLauncher.exe";
+            Check(StartMenu.Owned(versions, old, "", "Open Limusic and check for updates")
+                && StartMenu.Owned(versions, info.FileName, "", "Open Limusic"), "owned shortcuts");
+            Check(!StartMenu.Owned(versions, old, "", "Other")
+                && !StartMenu.Owned(versions, info.FileName, "--custom", "")
+                && !StartMenu.Owned(versions, @"C:\Music Apps\Limusic.exe", "", "")
+                && !StartMenu.Owned(versions, Path.Combine(versions, "custom", "Limusic.exe"), "", ""),
+                "preserve unrelated shortcuts and custom arguments");
+        }
+
+        private static void TestPrepare()
+        {
+            var clean = new Installation(Path.Combine(Root, "fresh"));
+            var network = new LauncherTests { offline = true };
+            var frame = new DispatcherFrame();
+            int calls = 0;
+            Version started = null;
+            Window window;
+            using (var layout = typeof(Program).Assembly.GetManifestResourceStream("Launcher.xaml"))
+                window = (Window)XamlReader.Load(layout);
+            new Program(window, clean, () => new ReleaseFeed(network), v => { ++calls; started = v; },
+                ReleaseFeed.ReadBundle());
+            window.Closed += (_, args) => frame.Continue = false;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+            timer.Tick += (_, args) => frame.Continue = false;
+            timer.Start();
+            window.Dispatcher.BeginInvoke(new Action(() =>
+                window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent))));
+            Dispatcher.PushFrame(frame);
+            timer.Stop();
+            Check(network.requests == 0 && calls == 1 && started == Bundle && clean.Current() == Bundle,
+                "first-run UI installs and opens the embedded player once without a feed request");
         }
 
         private static void TestSkip()
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            TestPrepare();
             Window window;
             using (var layout = typeof(Program).Assembly.GetManifestResourceStream("Launcher.xaml"))
                 window = (Window)XamlReader.Load(layout);

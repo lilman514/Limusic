@@ -37,6 +37,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <memory>
+#include "startup_update_check.h"
 
 class SettingsMap final : public QQmlPropertyMap {
 public:
@@ -451,6 +452,7 @@ int main(int argc, char *argv[]) {
     output << "Player bar checks passed.\n";
     return 0;
   }
+  if (!verifyStartupUpdate(engine, output)) return 1;
   if (!verifyScaleControls(engine, output)) {
     output << "Orchard interface scale controls failed their runtime check.\n";
     return 1;

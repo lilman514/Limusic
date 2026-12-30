@@ -7,6 +7,9 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
+[assembly: System.Reflection.AssemblyTitle("Limusic")]
+[assembly: System.Reflection.AssemblyProduct("Limusic")]
+
 namespace LimusicLauncher
 {
     internal sealed class Program
@@ -14,6 +17,7 @@ namespace LimusicLauncher
         private readonly Window window;
         private readonly Installation install;
         private readonly Func<ReleaseFeed> createFeed;
+        private readonly ReleaseFeed.Release bundle;
         private readonly Action<Version> start;
         private readonly TextBlock headline, detail, percent;
         private readonly ProgressBar progress;
@@ -22,10 +26,16 @@ namespace LimusicLauncher
         private Version installed;
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
             try
             {
+                var installation = new Installation();
+                var package = ReleaseFeed.ReadBundle();
+                Action<Version> launch = version => installation.Launch(version, args);
+                if (OpenInstalled(installation, package, launch))
+                    return;
+
                 var app = new Application();
                 var assembly = typeof(Program).Assembly;
                 using (var layout = assembly.GetManifestResourceStream("Launcher.xaml"))
@@ -40,22 +50,34 @@ namespace LimusicLauncher
                     ((Image)window.FindName("Logo")).Source = logo;
                     var font = new FontFamily(new Uri("pack://application:,,,/"), "./fonts/#Space Grotesk");
                     window.FontFamily = font;
-                    var installation = new Installation();
-                    new Program(window, installation, () => new ReleaseFeed(), installation.Launch);
+                    new Program(window, installation, () => new ReleaseFeed(), launch, package);
                     app.Run(window);
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Limusic Launcher", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(ex.Message, "Limusic", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
-        internal Program(Window window, Installation installation, Func<ReleaseFeed> createFeed, Action<Version> start)
+        internal static bool OpenInstalled(Installation installation, ReleaseFeed.Release bundle, Action<Version> start)
+        {
+            if (bundle == null)
+                return false;
+            var current = installation.Current();
+            if (current == null || current < bundle.Version)
+                return false;
+            start(current);
+            return true;
+        }
+
+        internal Program(Window window, Installation installation, Func<ReleaseFeed> createFeed, Action<Version> start,
+            ReleaseFeed.Release bundle = null)
         {
             this.window = window;
             this.install = installation;
             this.createFeed = createFeed;
+            this.bundle = bundle;
             this.start = start;
             headline = Find<TextBlock>("Headline");
             detail = Find<TextBlock>("Detail");
@@ -92,15 +114,16 @@ namespace LimusicLauncher
                 try
                 {
                     installed = install.Current();
-                    open.Visibility = installed == null ? Visibility.Collapsed : Visibility.Visible;
+                    open.Visibility = installed == null || bundle != null ? Visibility.Collapsed : Visibility.Visible;
+                    if (bundle == null)
+                        State("Checking for updates", installed == null ? "Looking for the Windows release on GitHub."
+                            : "Installed version " + installed);
                     open.Content = "Skip update";
-                    State("Checking for updates", installed == null ? "Looking for the Windows release on GitHub."
-                        : "Installed version " + installed);
-                    var release = await feed.Latest(cancel.Token);
+                    var release = bundle ?? await feed.FetchLatest(cancel.Token);
                     if (installed == null || release.Version > installed)
                     {
-                        string title = installed != null ? "Updating Limusic"
-                            : release.Bundled ? "Preparing Limusic" : "Downloading Limusic";
+                        string title = release.Bundled ? "Preparing Limusic"
+                            : installed != null ? "Updating Limusic" : "Downloading Limusic";
                         State(title, "Version " + release.Version, 0);
                         var report = new Progress<int>(value =>
                         {

@@ -56,41 +56,30 @@ namespace LimusicLauncher
                 && Version.TryParse(tag.Substring(9), out version) ? version : null;
         }
 
-        internal async Task<Release> Latest(CancellationToken cancel)
+        internal static Release ReadBundle()
         {
-            Release bundle = null;
             using (var metadata = typeof(ReleaseFeed).Assembly.GetManifestResourceStream("BundledRelease.json"))
             {
-                if (metadata != null)
-                {
-                    using (var reader = new StreamReader(metadata))
-                        bundle = new JavaScriptSerializer().Deserialize<Release>(reader.ReadToEnd());
-                    if (bundle == null || bundle.Version == null)
-                        throw new InvalidDataException("The bundled release has an invalid version.");
-                    bundle.Bundled = true;
-                }
+                if (metadata == null)
+                    return null;
+                Release bundle;
+                using (var reader = new StreamReader(metadata))
+                    bundle = new JavaScriptSerializer().Deserialize<Release>(reader.ReadToEnd());
+                if (bundle == null || bundle.Version == null)
+                    throw new InvalidDataException("The bundled release has an invalid version.");
+                bundle.Bundled = true;
+                return bundle;
             }
-
-            try
-            {
-                var remote = await FetchLatest(cancel).ConfigureAwait(false);
-                return bundle != null && bundle.Version >= remote.Version ? bundle : remote;
-            }
-            catch (HttpRequestException)
-            {
-                if (bundle == null)
-                    throw;
-            }
-            catch (OperationCanceledException)
-            {
-                if (bundle == null || cancel.IsCancellationRequested)
-                    throw;
-            }
-            cancel.ThrowIfCancellationRequested();
-            return bundle;
         }
 
-        private async Task<Release> FetchLatest(CancellationToken cancel)
+        internal Task<Release> Latest(CancellationToken cancel)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var bundle = ReadBundle();
+            return bundle != null ? Task.FromResult(bundle) : FetchLatest(cancel);
+        }
+
+        internal async Task<Release> FetchLatest(CancellationToken cancel)
         {
             string url = "https://api.github.com/repos/" + Repository + "/releases/latest";
             using (var response = await client.GetAsync(url, cancel).ConfigureAwait(false))

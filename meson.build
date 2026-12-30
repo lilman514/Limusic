@@ -1,4 +1,4 @@
-project('Orchard', ['c', 'cpp'], version: '1.1.7', meson_version: '>=1.12.0',
+project('Orchard', ['c', 'cpp'], version: '1.2.0', meson_version: '>=1.12.0',
   subproject_dir: 'third_party', default_options: ['cpp_std=c++20', 'b_lto=false'])
 
 cmake = import('cmake')
@@ -474,6 +474,16 @@ qml_module = qt6.qml_module('Orchard', version: '1.0',
 exe_moc = qt6.compile_moc(sources: ['app/src/appearance/liquid_glass.cpp'],
   include_directories: app_inc, dependencies: [qt_dep, qt_gui_private])
 
+windows_update_deps = []
+windows_update_moc = []
+if host_machine.system() == 'windows'
+  windows_update_deps = [cpp.find_library('version')]
+  windows_update_sources = ['app/src/update/windows_updates.cpp',
+    'app/src/update/windows_startup.cpp', 'app/src/update/windows_package.cpp']
+  windows_update_moc = qt6.compile_moc(headers: 'app/src/update/windows_updates.h',
+    include_directories: app_inc, dependencies: [qt_dep])
+  app_executable_sources += windows_update_sources
+endif
 player_name = 'orchard'
 mix_helpers = []
 if host_machine.system() == 'windows'
@@ -500,11 +510,11 @@ if host_machine.system() == 'windows'
   brand_resources += import('windows').compile_resources('app/limusic.rc',
     depend_files: files('app/qml/assets/limusic.ico'))
 endif
-orchard = executable(player_name, files(app_executable_sources) + exe_moc +
+orchard = executable(player_name, files(app_executable_sources) + exe_moc + windows_update_moc +
   qml_module + qml_wrapper_resources + [qmldir_resources] + qml_files_qrc + assets_qrc + licenses_qrc + docs_qrc + release_notes_qrc +
   [provider_resources, shaders_cpp] + brand_resources,
   include_directories: app_inc,
-  dependencies: [app_dep, qt_dep, qt_gui_private, qt_entry_dep],
+  dependencies: [app_dep, qt_dep, qt_gui_private, qt_entry_dep] + windows_update_deps,
   link_depends: mix_helpers,
   win_subsystem: 'windows', install: true)
 
@@ -607,6 +617,16 @@ if get_option('tests')
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software'])
   # Core too: the Windows qmake lookup does not add it for Test the way pkg-config does.
   qt_test_dep = dependency('qt6', modules: ['Core', 'Test'])
+  if host_machine.system() == 'windows'
+    foreach target : ['windows_package', 'windows_updates']
+      source = 'tests/' + target + '_test.cpp'
+      extra = target == 'windows_updates' ? files(windows_update_sources, 'app/src/instance_coordinator.cpp') + windows_update_moc : files('app/src/update/windows_package.cpp')
+      update_test = executable('limusic_' + target + '_tests', files(source) + extra +
+        qt6.compile_moc(sources: [source], include_directories: app_inc, dependencies: [qt_test_dep, qt_dep]),
+        include_directories: app_inc, dependencies: [qt_test_dep, qt_dep, qt_gui_private] + windows_update_deps)
+      test('limusic_' + target, update_test, timeout: 120, env: ['QT_QPA_PLATFORM=offscreen'])
+    endforeach
+  endif
   ui_scaling_moc = qt6.compile_moc(sources: ['tests/ui_scaling_test.cpp'],
     headers: ['app/src/appearance/appearance_settings.h'],
     include_directories: app_inc, dependencies: [qt_test_dep, qt_dep])

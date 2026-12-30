@@ -30,7 +30,7 @@ RowLayout {
 
     // Nav entries; key doubles as the section id used by the loader switch. keywords feed "Find a setting".
     readonly property var sections: [
-        { key: "general", label: qsTr("General"), icon: "sliders-horizontal", blurb: qsTr("Startup behavior and your account."), keywords: qsTr("startup tray window account sign in restore session updates windows launcher github") },
+        { key: "general", label: qsTr("General"), icon: "sliders-horizontal", blurb: qsTr("Startup behavior and your account."), keywords: qsTr("startup tray window account sign in restore session updates windows automatic download github") },
         { key: "playback", label: qsTr("Playback"), icon: "audio-lines", blurb: qsTr("Quality, audio engine, and transitions between songs."), keywords: qsTr("quality crossfade fixed smart fade auto mix limusic natural balanced stems beatmatch intensity visualizer waveform gapless autoplay queue volume equalizer ai skip") },
         { key: "downloads", label: qsTr("Downloads"), icon: "download", blurb: qsTr("Offline listening, download quality, storage, and lyric translation models."), keywords: qsTr("offline storage translation models lyrics") },
         { key: "appearance", label: qsTr("Appearance"), icon: "palette", blurb: qsTr("Colors, layout, artwork, and backgrounds."), keywords: qsTr("theme color accent popup menu background layout artwork scale size") },

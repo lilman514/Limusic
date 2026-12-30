@@ -70,9 +70,10 @@ GeneralSectionForm {
 
     function updateTitleFor(state, latest) {
         switch (state) {
-        case "ready": return qsTr("Update ready. Restart Limusic to install.");
+        case "ready": return root.updateOnOpen ? qsTr("Limusic %1 is ready").arg(latest)
+                                               : qsTr("Update ready. Restart Limusic to install.");
         case "available": return qsTr("Limusic %1 is available").arg(latest);
-        case "idle": return qsTr("Check for updates");
+        case "idle": return root.updateOnOpen ? qsTr("Limusic %1").arg(OrchardUpdates.currentVersion) : qsTr("Check for updates");
         case "checking": return qsTr("Checking for updates");
         case "downloading": return qsTr("Downloading Limusic %1").arg(latest);
         case "staging": return qsTr("Installing update");
@@ -84,11 +85,14 @@ GeneralSectionForm {
 
     function updateDetailFor(state, current, latest, channel, done, total, error) {
         switch (state) {
-        case "ready": return qsTr("Limusic %1 is downloaded and verified.").arg(latest);
+        case "ready": return root.updateOnOpen ? qsTr("Restart now or use the new version next time you open Limusic.")
+                                               : qsTr("Limusic %1 is downloaded and verified.").arg(latest);
+        case "idle": return root.updateOnOpen ? qsTr("Check for a new version and download it if available.")
+                                              : qsTr("Version %1 on the %2 channel").arg(current).arg(channel);
         case "available": return OrchardUpdates.downloadUrl ? qsTr("Download the disk image to install this update.")
                                                              : qsTr("Install the update using your usual update method.");
         case "downloading": return total > 0 ? qsTr("%1 of %2").arg(root.megabytes(done)).arg(root.megabytes(total)) : "";
-        case "staging": return qsTr("Putting files in place next to the running version.");
+        case "staging": return qsTr("Preparing the new version. You can keep listening.");
         case "error": return error;
         default: return qsTr("Version %1 on the %2 channel").arg(current).arg(channel);
         }
@@ -107,8 +111,7 @@ GeneralSectionForm {
         }
     }
 
-    launcherUpdates: Qt.platform.os === "windows" && !OrchardUpdates.available
-    launcherButton.onClicked: Qt.openUrlExternally("https://github.com/lilman514/Limusic/releases/latest")
+    updateOnOpen: Qt.platform.os === "windows"
     updatesAvailable: OrchardUpdates.available
     updatesManaged: OrchardUpdates.managed
     updateTitle: root.updateTitleFor(OrchardUpdates.state, OrchardUpdates.latestVersion)

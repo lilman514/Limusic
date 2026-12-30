@@ -4,9 +4,11 @@
 
 A Windows music player with automatic transitions, animated artwork and local queues. Limusic is an independent fork of [Orchard](https://github.com/SFG5453/Orchard) by [lilman514](https://github.com/lilman514).
 
-[**Download LimusicLauncher.exe for Windows x64**](https://github.com/lilman514/Limusic/releases/latest/download/LimusicLauncher.exe) · [Releases and portable ZIP](https://github.com/lilman514/Limusic/releases/latest)
+[**Download Limusic.exe for Windows x64**](https://github.com/lilman514/Limusic/releases/latest/download/Limusic.exe) · [Portable ZIP](https://github.com/lilman514/Limusic/releases/latest/download/Limusic-Windows-x64.zip) · [Release notes](https://github.com/lilman514/Limusic/releases/latest)
 
-The launcher contains the player and checks GitHub for updates each time you open it. Choose **Skip update** to keep playing on the installed version. If the original launcher can’t reach GitHub, download this EXE once. Opening the portable player directly bypasses the update check.
+Run **Limusic.exe** once, then open **Limusic** from Start. The player automatically checks GitHub for updates when it starts. Choose **Skip update** to use your installed version, which also opens if GitHub is unavailable. Manage updates in **Settings → General → Updates**.
+
+**Upgrading from 1.1.x or earlier?** Quit Limusic from the tray and run the new download once. Replace shortcuts to the old launcher with the Limusic app. [How built-in updates work](docs/LIMUSIC-LAUNCHER.md)
 
 ## Auto Mix
 
@@ -26,7 +28,7 @@ The base player can mix tracks without a model. To separate vocals, drums, bass 
 
 ## Build from source
 
-See [development](docs/DEVELOPMENT.md) and the [Windows launcher](docs/LIMUSIC-LAUNCHER.md). The Windows build requires Git, 64-bit Python 3.11, Node.js and npm, Rust for MSVC, Visual Studio 2022 with x64 C++ tools, Windows SDK, WebView2 and the x64 Visual C++ runtime.
+See [development](docs/DEVELOPMENT.md) and [Windows packaging](docs/LIMUSIC-LAUNCHER.md#prepare-release-files). The Windows build requires Git, 64-bit Python 3.11, Node.js and npm, Rust for MSVC, Visual Studio 2022 with x64 C++ tools, Windows SDK, WebView2 and the x64 Visual C++ runtime.
 
 ```powershell
 .\scripts\build-limusic.ps1 -Setup -Test

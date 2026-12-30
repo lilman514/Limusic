@@ -7,6 +7,8 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QRegularExpression>
+#include <QVersionNumber>
 
 namespace {
 
@@ -20,6 +22,20 @@ std::unique_ptr<QSettings> registration() {
 #endif
 }
 
+#ifdef Q_OS_WIN
+QVersionNumber installedVersion(const QString &command) {
+  const QString local = qEnvironmentVariable("LOCALAPPDATA");
+  if (!QDir::isAbsolutePath(local)) return {};
+  const auto prefix = "\"" + QDir(local).filePath("Limusic/Launcher/versions/limusic-v");
+  const auto path = QDir::fromNativeSeparators(command);
+  if (!path.startsWith(prefix, Qt::CaseInsensitive)) return {};
+  static const QRegularExpression player(
+      QStringLiteral("\\A([0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5})/Limusic\\.exe\"\\z"),
+      QRegularExpression::CaseInsensitiveOption);
+  return QVersionNumber::fromString(player.match(path.mid(prefix.size())).captured(1));
+}
+#endif
+
 } // namespace
 
 StartupSettings::StartupSettings(QObject *parent)
@@ -31,8 +47,15 @@ StartupSettings::StartupSettings(const QString &launcher,
     : QObject(parent),
       m_command(QStringLiteral("\"%1\"").arg(QDir::toNativeSeparators(launcher))),
       m_registration(std::move(registration)) {
-  m_enabled = available() &&
-              m_registration->value(QStringLiteral("Limusic")).toString() == m_command;
+  if (!available()) return;
+  const QString stored = m_registration->value(QStringLiteral("Limusic")).toString();
+  m_enabled = stored == m_command;
+#ifdef Q_OS_WIN
+  // Keep an existing sign-in preference when a managed update changes the player path.
+  const auto previous = installedVersion(stored);
+  if (!previous.isNull() && installedVersion(m_command) > previous)
+    setEnabled(true);
+#endif
 }
 
 void StartupSettings::setEnabled(bool value) {

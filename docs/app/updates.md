@@ -1,6 +1,6 @@
 ---
 title: Updates
-summary: How to check for updates, skip an update or restore your player.
+summary: Update Limusic on Windows, skip a download or check while you listen.
 group: Help
 icon: refresh-cw
 keywords:
@@ -8,13 +8,13 @@ keywords:
   - updates
   - new version
   - restart to update
-  - release notes
-  - what's new
-  - changelog
-  - rollback
+  - automatic updates
+  - startup
+  - skip update
+  - launcher
+  - portable
   - repair
   - reinstall
-  - uninstall
 platforms:
   - desktop
 order: 145
@@ -22,23 +22,20 @@ order: 145
 
 # Updates
 
-## Check for updates now
+## Update on startup
 
-Open **LimusicLauncher.exe**. It checks the latest public release when you start it.
-Opening the player EXE directly skips this check. You can also open the release page from Settings.
+Open **Limusic** from Start or run **Limusic.exe**. The Windows player checks GitHub for a new stable release, downloads it and opens the new version automatically. This also works in the portable ZIP.
 
-## Install a downloaded update
+Choose **Skip update** or press **Esc** to open the installed version. Limusic checks again next time. If GitHub is unreachable or the download fails verification, your installed version still opens.
 
-Close the player first, including the tray icon. Open the launcher. It verifies the Windows
-package and installs it in a new version folder. Your account and library settings stay on this PC.
+## Check while you listen
 
-## Skip an update
+In **Settings → General → Updates**, choose **Check for updates**. If a new version is available, the download starts automatically. You can cancel the download or keep listening. Once it's ready, choose **Restart** or wait until you next start Limusic.
 
-Choose **Skip update** to start your installed version. The launcher checks again next time.
-If the network is unavailable, the bundled launcher can install the version it contains.
+Turn off **Update on startup** here if you prefer to check manually. Opening the window from the tray resumes the running player. To start fresh, right-click the tray icon, choose **Quit Limusic** and reopen the app.
 
-## Repair a broken install
+## Upgrade from an older version
 
-Download the latest launcher from the Limusic GitHub releases page. If needed, use the
-portable Windows ZIP. Extract the entire archive into a new folder before opening Limusic.exe.
-Keep the application files together.
+Built-in updates require Limusic 1.2.0 or later. If you still use a separate launcher, quit Limusic and run **Limusic.exe** from the latest Limusic release on GitHub once. Then use **Limusic** in Start. Replace any shortcuts that point to the old launcher.
+
+If your installation won't open, extract the entire **Limusic-Windows-x64.zip** into a new folder and run **Limusic.exe** there. Keep the files together.

@@ -32,7 +32,8 @@ public:
   enum class StartResult { Primary, Forwarded, Failed };
   InstanceCoordinator();
 
-  [[nodiscard]] StartResult start(const QStringList &arguments = {});
+  [[nodiscard]] StartResult start(const QStringList &arguments = {}, int handoffWaitMs = 0);
+  QStringList pendingLinks() const { return m_pendingLinks; }
   void setActivationHandler(std::function<void()> handler);
   void setLinkHandler(std::function<void(const QString &)> handler);
 

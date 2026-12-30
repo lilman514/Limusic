@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 if ($ReleaseArchive -and !$ReleaseVersion) { throw 'Specify -ReleaseVersion to bundle a release archive.' }
-if (!$Output) { $Output = Join-Path $root 'build/launcher/LimusicLauncher.exe' }
+if (!$Output) { $Output = Join-Path $root 'build/launcher/Limusic.exe' }
 $src = Join-Path $root launcher
 $assets = Join-Path $root app/qml/assets
 $framework = Join-Path $env:WINDIR Microsoft.NET/Framework64/v4.0.30319
@@ -21,18 +21,23 @@ $target = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolv
 $refs = @(
     "$wpf/PresentationFramework.dll", "$wpf/PresentationCore.dll", "$wpf/WindowsBase.dll",
     'System.Xaml.dll', 'System.Net.Http.dll', 'System.Web.Extensions.dll',
-    'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll'
+    'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll', 'Microsoft.CSharp.dll'
 )
 $options = $refs | ForEach-Object { "/reference:$_" }
 $sources = (Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName
 $pack = Join-Path (Split-Path $target) ([IO.Path]::GetRandomFileName() + '.resources')
 $metadata = "$pack.json"
+$versionSource = "$pack.cs"
 $feed = "$pack.txt"
 try {
     [IO.File]::WriteAllText($feed, $Repository, [Text.Encoding]::ASCII)
     $options += "/resource:$feed,ReleaseRepository.txt"
     if ($ReleaseVersion) {
         [void][Version]::Parse($ReleaseVersion)
+        [IO.File]::WriteAllText($versionSource,
+            "[assembly: System.Reflection.AssemblyFileVersion(`"$ReleaseVersion.0`")]`n" +
+            "[assembly: System.Reflection.AssemblyInformationalVersion(`"$ReleaseVersion`")]")
+        $sources += $versionSource
         $asset = 'Limusic-Windows-x64.zip'
         if (!$ReleaseArchive) { $ReleaseArchive = Join-Path $root "build/release/$asset" }
         $zip = Get-Item -LiteralPath $ReleaseArchive
@@ -65,6 +70,7 @@ try {
 } finally {
     [IO.File]::Delete($pack)
     [IO.File]::Delete($metadata)
+    [IO.File]::Delete($versionSource)
     [IO.File]::Delete($feed)
 }
 Write-Output $target

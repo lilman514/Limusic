@@ -19,7 +19,7 @@ try {
     $archive = Join-Path $work 'fixture.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($fixture, $archive)
 
-    $exe = Join-Path $work 'LimusicLauncher.exe'
+    $exe = Join-Path $work 'Limusic.exe'
     & "$PSScriptRoot\build-limusic-launcher.ps1" -Output $exe -Repository LauncherTest/Player `
         -ReleaseVersion 1.9.9 -ReleaseArchive $archive | Out-Null
     $launcher = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
@@ -32,7 +32,7 @@ try {
         "/reference:$wpf\PresentationFramework.dll", "/reference:$wpf\PresentationCore.dll",
         "/reference:$wpf\WindowsBase.dll", '/reference:System.Xaml.dll', '/reference:System.Net.Http.dll',
         '/reference:System.Web.Extensions.dll', '/reference:System.IO.Compression.dll',
-        '/reference:System.IO.Compression.FileSystem.dll'
+        '/reference:System.IO.Compression.FileSystem.dll', '/reference:Microsoft.CSharp.dll'
     )
     foreach ($name in 'ReleaseRepository.txt', 'BundledRelease.json', 'Limusic-Windows-x64.zip', 'Launcher.xaml') {
         $inputStream = $launcher.GetManifestResourceStream($name)

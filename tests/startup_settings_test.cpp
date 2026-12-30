@@ -15,6 +15,28 @@ class StartupSettingsTest : public QObject {
 
 private slots:
 #ifdef Q_OS_WIN
+  void migrateOnlyManagedSignIn() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath("run.ini");
+    const auto root = QDir(qEnvironmentVariable("LOCALAPPDATA")).filePath("Limusic/Launcher/versions/");
+    const auto player = root + "limusic-v1.2.0/Limusic.exe";
+    const auto quoted = [&](const QString &tag) {
+      return "\"" + QDir::toNativeSeparators(root + tag + "/Limusic.exe") + "\"";
+    };
+    QSettings stored(path, QSettings::IniFormat);
+    for (const auto &command : {quoted("limusic-v1.1.7") + " --extra", quoted("limusic-v2.0.0"),
+                                quoted("other"), quoted("limusic-v1.1.7")}) {
+      stored.setValue("Limusic", command);
+      stored.sync();
+      StartupSettings startup(player, std::make_unique<QSettings>(path, QSettings::IniFormat));
+      const bool migrate = command == quoted("limusic-v1.1.7");
+      QCOMPARE(startup.enabled(), migrate);
+      stored.sync();
+      QCOMPARE(stored.value("Limusic").toString(), migrate ? quoted("limusic-v1.2.0") : command);
+    }
+  }
+
   void nativeRegistrationRoundTrip() {
     const QString key = QStringLiteral("HKEY_CURRENT_USER\\Software\\LimusicTests\\%1")
                             .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));

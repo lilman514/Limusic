@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.2.0",
+    "date": "2026-12-30",
+    "title": "Updates inside Limusic",
+    "sections": [
+      {
+        "title": "Windows",
+        "items": [
+          "Open Limusic to check for and install updates. Skip an update to play right away, or keep listening offline if GitHub is unavailable.",
+          "Check manually or change automatic updates in Settings under General. The Start menu opens the player directly."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.7",
     "date": "2026-12-29",
     "title": "One continuous cover",

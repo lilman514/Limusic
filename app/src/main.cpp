@@ -72,12 +72,14 @@
 #include "mac_menus.h"
 #endif
 #include "startup_settings.h"
+#ifdef Q_OS_WIN
+#include "update/windows_updates.h"
+#else
 #include "update/bootstrapper_client.h"
+#endif
 #include "window_state.h"
 #include "video_resize.h"
 
-// why does QT flood code bases with Q instead of a regular class name?
-// I guess it's easier to type but whatever.
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -192,14 +194,13 @@ int main(int argc, char *argv[]) {
   QQuickWindow::setDefaultAlphaBuffer(true);
 #endif
 
-  // QApplication for QSystemTrayIcon, whose menus are still widgets in 2026.
   QApplication application(argc, argv);
-  // The running binary is the source of truth; About should not time travel to 0.2.0.
   QCoreApplication::setApplicationVersion(QStringLiteral(ORCHARD_VERSION));
   // Declared before every other local so it arms only once they are all destroyed.
   ShutdownDeadline shutdownDeadline;
   InstanceCoordinator instance;
-  const auto instanceResult = instance.start(application.arguments().mid(1));
+  const int handoffWait = qEnvironmentVariableIsSet("LIMUSIC_HANDOFF") ? 15000 : 0;
+  const auto instanceResult = instance.start(application.arguments().mid(1), handoffWait);
   if (instanceResult == InstanceCoordinator::StartResult::Forwarded)
     return 0;
   if (instanceResult == InstanceCoordinator::StartResult::Failed) {
@@ -209,6 +210,20 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   UiScaling::applyAuto();
+  application.setWindowIcon(appIcon());
+  // Custom control backgrounds, content items, and handles need a non-native style.
+  QQuickStyle::setStyle(QStringLiteral("LimusicStyle"));
+  QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
+
+  QFontDatabase::addApplicationFont(QStringLiteral(":/qt/qml/Orchard/app/qml/assets/fonts/SpaceGrotesk.ttf"));
+  QFont defaultFont(QStringLiteral("Space Grotesk"));
+  defaultFont.setStyleHint(QFont::SansSerif);
+  application.setFont(defaultFont);
+
+#ifdef Q_OS_WIN
+  Limusic::WindowsUpdates updates;
+  if (updates.startup(instance)) return 0;
+#endif
 
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
   // Analysis workers inherit this; packaged builds use their bundled FFmpeg.
@@ -238,16 +253,6 @@ int main(int argc, char *argv[]) {
   QObject::connect(&application, &QCoreApplication::aboutToQuit, &application, [] {
     authDiagnostic(QStringLiteral("application-quitting"));
   });
-  application.setWindowIcon(appIcon());
-  // Custom control backgrounds, content items, and handles need a non-native style.
-  QQuickStyle::setStyle(QStringLiteral("LimusicStyle"));
-  QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
-
-  QFontDatabase::addApplicationFont(QStringLiteral(":/qt/qml/Orchard/app/qml/assets/fonts/SpaceGrotesk.ttf"));
-  QFont defaultFont(QStringLiteral("Space Grotesk"));
-  defaultFont.setStyleHint(QFont::SansSerif);
-  application.setFont(defaultFont);
-
   AppearanceSettings appearance;
   const auto syncTooltipPalette = [&] {
     QPalette palette = application.palette();
@@ -376,8 +381,10 @@ int main(int argc, char *argv[]) {
   QObject::connect(&appearance, &AppearanceSettings::changed, &windowState, syncArtworkPause);
   StartupSettings startup;
   ScreenWakeLock screenWake;
+#ifndef Q_OS_WIN
   BootstrapperClient updates;
-  QObject::connect(&updates, &BootstrapperClient::noticeRequested, &backend, &BackendInfo::noticeRequested);
+#endif
+  QObject::connect(&updates, &decltype(updates)::noticeRequested, &backend, &BackendInfo::noticeRequested);
 
   QQmlApplicationEngine engine;
   QObject::connect(&engine, &QQmlEngine::warnings, &application,
@@ -443,7 +450,6 @@ int main(int argc, char *argv[]) {
 
   connectivity.start();
 
-  // Keep the QML folders intact; relative imports are breadcrumbs, not confetti.
   engine.load(QUrl(QStringLiteral("qrc:/qt/qml/Orchard/app/qml/Main.qml")));
   if (engine.rootObjects().isEmpty()) {
     QTextStream(stderr) << "Limusic could not load its QML entry point.\n";

@@ -41,8 +41,7 @@ ColumnLayout {
     property alias youtubeLanguagePicker: youtubeLanguagePicker
     property alias historySwitch: historySwitch
     property alias account: account
-    property bool launcherUpdates: false
-    property alias launcherButton: launcherButton
+    property bool updateOnOpen: false
     property bool updatesAvailable: true
     property bool updatesManaged: true
     property string updateTitle: qsTr("Limusic is up to date")
@@ -185,23 +184,10 @@ ColumnLayout {
 
     SettingsSection {
         Layout.fillWidth: true
-        visible: root.updatesAvailable || root.launcherUpdates
+        visible: root.updatesAvailable
         title: qsTr("Updates")
         rowSpacing: 0
         verticalPadding: 0
-
-        SettingsRow {
-            visible: root.launcherUpdates
-            iconName: "download"
-            title: qsTr("Windows launcher")
-            description: qsTr("Open Limusic through the launcher to check GitHub for updates each time. Choose Skip update to keep playing your installed version.")
-
-            SettingsButton {
-                id: launcherButton
-                objectName: "settingsLauncherRelease"
-                text: qsTr("Latest release")
-            }
-        }
 
         SettingsRow {
             visible: root.updatesAvailable
@@ -236,18 +222,20 @@ ColumnLayout {
         SettingsRow {
             visible: root.updatesManaged
             iconName: "download"
-            title: qsTr("Download updates automatically")
-            description: qsTr("Limusic fetches new versions in the background and installs them the next time it starts.")
+            title: root.updateOnOpen ? qsTr("Update on startup") : qsTr("Download updates automatically")
+            description: root.updateOnOpen
+                ? qsTr("Limusic checks for updates when you open it. Choose Skip update to keep the current version for this session.")
+                : qsTr("Limusic fetches new versions in the background and installs them the next time it starts.")
 
             SettingsSwitch {
                 id: autoUpdateSwitch
                 objectName: "settingsAutoUpdate"
-                Accessible.name: qsTr("Download updates automatically")
+                Accessible.name: root.updateOnOpen ? qsTr("Update on startup") : qsTr("Download updates automatically")
             }
         }
 
         SettingsRow {
-            visible: root.updatesManaged
+            visible: root.updatesManaged && !root.updateOnOpen
             iconName: "sparkles"
             title: qsTr("Canary builds")
             description: qsTr("Get new features early. Canary builds are less tested.")

@@ -4,7 +4,7 @@
 
 Limusic is a Windows adaptation of [Orchard](https://github.com/SFG5453/Orchard)
 by SFG545, Julian-FF2000 and the Orchard contributors. The application and
-launcher source are available under [GNU AGPL version 3 or later](LICENSE).
+installer source are available under [GNU AGPL version 3 or later](LICENSE).
 Third-party components retain their respective licenses. For each Windows
 release, see the repository tag matching the release for the application
 source, build scripts and pinned submodules.
@@ -29,15 +29,15 @@ and modules in the installed version folder or the extracted portable ZIP.
   This software is based in part on the work of the Independent JPEG Group.
 
 Windows supplies ICU and Direct3D. The player uses the Microsoft Visual C++
-redistributable runtime. The launcher uses the installed .NET Framework 4.8.
+redistributable runtime. The Windows installer uses the installed .NET Framework 4.8.
 The Microsoft components remain subject to their applicable Microsoft terms.
 
 ## Fonts and visuals
 
 Limusic uses [Space Grotesk](https://github.com/floriankarsten/space-grotesk)
-on desktop and in the Windows launcher. Space Grotesk and Inter are distributed
+on desktop and in the Windows installer. Space Grotesk and Inter are distributed
 under the SIL Open Font License 1.1. Their [font notices](app/qml/assets/fonts)
-ship with the player. The launcher embeds the Space Grotesk notice.
+ship with the player. The installer embeds the Space Grotesk notice.
 
 The application incorporates [Kawarp](third_party/kawarp/LICENSE) by Better
 Lyrics and [Liquid Glass](third_party/liquidglass/LICENSE) by ybouane under
@@ -161,7 +161,7 @@ PyTorch and UMX-HQ model weights separately on the user's device. The
 [Open-Unmix project](https://github.com/sigsep/open-unmix-pytorch) is copyright
 2019 Inria (Fabian-Robert Stöter, Antoine Liutkus), MIT license. See the
 [UMX-HQ model record](https://zenodo.org/records/3370489) for model licensing.
-The launcher and portable ZIP exclude these model weights and Python runtime.
+The Windows installer and portable ZIP exclude these model weights and Python runtime.
 
 ## FFmpeg
 

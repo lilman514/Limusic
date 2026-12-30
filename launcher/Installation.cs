@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -12,10 +13,12 @@ namespace LimusicLauncher
     {
         private static readonly string[] Required = { "Limusic.exe", "Qt6Core.dll", "platforms/qwindows.dll" };
         private readonly string root;
+        private readonly bool userInstall;
         private string Versions { get { return Path.Combine(root, "versions"); } }
 
         internal Installation(string root = null)
         {
+            userInstall = root == null;
             this.root = root ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Limusic", "Launcher");
         }
@@ -32,14 +35,45 @@ namespace LimusicLauncher
                 .FirstOrDefault();
         }
 
-        internal void Launch(Version version)
+        // .NET Framework accepts a single Windows command line. Escape literal quotes
+        // and any backslashes immediately preceding a closing quote.
+        private static string Quote(string value)
+        {
+            var result = new StringBuilder("\"");
+            int slashes = 0;
+            foreach (char ch in value)
+            {
+                if (ch == '\\')
+                {
+                    ++slashes;
+                    continue;
+                }
+                result.Append('\\', ch == '"' ? 2 * slashes + 1 : slashes);
+                result.Append(ch);
+                slashes = 0;
+            }
+            return result.Append('\\', 2 * slashes).Append('"').ToString();
+        }
+
+        internal ProcessStartInfo Player(Version version, string[] arguments)
         {
             string directory = VersionDirectory(version);
-            using (Process.Start(new ProcessStartInfo(Path.Combine(directory, "Limusic.exe"))
+            return new ProcessStartInfo(Path.Combine(directory, "Limusic.exe"))
             {
+                Arguments = String.Join(" ", arguments.Select(Quote)),
                 WorkingDirectory = directory,
                 UseShellExecute = false
-            })) { }
+            };
+        }
+
+        internal void Launch(Version version, string[] arguments)
+        {
+            var player = Player(version, arguments);
+            if (String.Equals(player.FileName, typeof(Installation).Assembly.Location, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Open this download outside the installed player folder.");
+            using (Process.Start(player)) { }
+            if (userInstall)
+                StartMenu.Ensure(Versions, player.FileName);
         }
 
         internal async Task Install(ReleaseFeed feed, ReleaseFeed.Release release, Action<int> percent, Action staging,

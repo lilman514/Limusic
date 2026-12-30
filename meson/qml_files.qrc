@@ -5,6 +5,7 @@
     <file alias="app/qml/components/settings/LyricsProvidersSection.qml">../app/qml/components/settings/LyricsProvidersSection.qml</file>
     <file alias="app/qml/components/player/LyricsSourceButton.qml">../app/qml/components/player/LyricsSourceButton.qml</file>
     <file alias="app/qml/Main.qml">../app/qml/Main.qml</file>
+    <file alias="app/qml/StartupUpdate.qml">../app/qml/StartupUpdate.qml</file>
     <file alias="app/qml/components/settings/SettingsSection.qml">../app/qml/components/settings/SettingsSection.qml</file>
     <file alias="app/qml/components/settings/SettingsSegmented.qml">../app/qml/components/settings/SettingsSegmented.qml</file>
     <file alias="app/qml/components/settings/MirrorOrderList.qml">../app/qml/components/settings/MirrorOrderList.qml</file>
