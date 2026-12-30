@@ -31,14 +31,15 @@ Item {
     property bool playing: true
     property bool cachedOnly: false
     property bool initialized: false
-    readonly property bool shouldPlay: playing && visible && !OrchardWindowState.artworkIdle
+    property bool followsPlayer: false
+    readonly property bool shouldPlay: playing && (followsPlayer || visible) && !OrchardWindowState.artworkIdle
     property int fillMode: VideoOutput.PreserveAspectCrop
 
     readonly property bool hasVideo: Boolean(source && source.toString().length > 0)
     // Local copy of source; empty while it downloads.
     property string playableSource: ""
-    // True once frames are on screen, so hosts can reshape around the loop without flashing the cover.
-    readonly property bool live: coverOutput.visible && coverOutput.sourceRect.height > 0
+    // A decoded frame survives the momentary visibility change when its host moves.
+    readonly property bool live: hasVideo && player.playbackState !== MediaPlayer.StoppedState && coverOutput.sourceRect.height > 0
     readonly property QtObject frameSink: live ? coverOutput.videoSink : null
     readonly property real videoAspect: live ? coverOutput.sourceRect.width / coverOutput.sourceRect.height : 0
 

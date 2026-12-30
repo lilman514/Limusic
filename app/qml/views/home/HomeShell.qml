@@ -45,8 +45,7 @@ Item {
     readonly property alias searchDebounce: searchDebounce
     property var history: []
     property var currentItem: ({})
-    readonly property color logoAccent: fullscreenOpen && fullscreenLoader.item?.backdrop.motionAccent.a > 0
-        ? fullscreenLoader.item.backdrop.motionAccent : player.logoAccent
+    readonly property color logoAccent: player.logoAccent
     readonly property bool canopy: OrchardAppearance.layoutStyle === "canopy"
     readonly property bool immersiveReady: OrchardAppearance.immersiveBackground && scene.immersive.ready
 
@@ -123,7 +122,6 @@ Item {
         }
     }
 
-    // Back from a restored detail lands on home.
     function restorePage(saved) {
         const page = saved.page;
         if (page === "library") {
@@ -166,13 +164,11 @@ Item {
         root.fullscreenOrigin = Qt.rect(origin.x, origin.y, art.width, art.height);
     }
 
-    // Keyboard shortcuts bring the idle fullscreen controls back.
     function wakeFullscreen() {
         if (fullscreenOpen && fullscreenLoader.item)
             fullscreenLoader.item.wake();
     }
 
-    // The window follows the player into fullscreen, and only leaves it if the player put it there.
     function setFullscreen(open) {
         const win = root.Window.window;
         if (open === fullscreenOpen)
@@ -376,6 +372,7 @@ Item {
         id: scene
         parent: fullscreenRestore
         queueArtworkTarget: queuePanelLoader.item?.motionTarget ?? null
+        fullscreenArtworkTarget: fullscreenLoader.item?.motionTarget ?? null
         shell: root
         dockHeight: root.canopy ? 12 : player.height + 26
     }
@@ -464,7 +461,10 @@ Item {
 
         sourceComponent: Component {
             FullscreenPlayer {
-                accentColor: backdrop.motionAccent.a > 0 ? backdrop.motionAccent : player.stillAccent
+                canvasItem: visible ? scene.immersive.trackArtwork : null
+                canvasLoop: scene.portraitLoop
+                sharedBackdrop: scene.immersive
+                accentColor: player.accentColor
                 mixAccentColor: player.mixAccentColor
                 inkColor: player.inkColor
                 originRect: root.fullscreenOrigin
@@ -482,7 +482,6 @@ Item {
         }
     }
 
-    // Detail scroll views pad their ends by this so the last row clears the pill.
     Binding {
         target: root.Window.window
         property: "playerInset"

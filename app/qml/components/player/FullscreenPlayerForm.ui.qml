@@ -60,8 +60,9 @@ Item {
     property real crossfadeProgress: 0
     property real headerRight: width
     property string queueOriginTitle: ""
-    property bool animatedArtworkEnabled: false
-    property url animatedArtworkUrl: ""
+    property Item canvasItem: null
+    property Item sharedBackdrop: null
+    readonly property Item motionTarget: visible ? canvasHost : null
     property bool canvasLoop: false
     property real canvasAspect: 9 / 16
     property bool canvasStageEnabled: false
@@ -122,9 +123,7 @@ Item {
     readonly property real artSize: layout.artSize
 
     // Spotify Canvas loops are portrait, so the cover stretches into a tall card once one plays.
-    readonly property var canvasItem: canvasLoader.item
     readonly property bool canvasLive: canvasLoop && canvasItem !== null && canvasItem.live && !mixing
-    property bool canvasRetained: false
     property real canvasShape: canvasLive ? 1 : 0
     // A little stretch before the show. Even covers do yoga.
     Behavior on canvasShape { NumberAnimation { duration: 720; easing.type: Easing.OutBack; easing.overshoot: 0.8 } }
@@ -195,7 +194,8 @@ Item {
         anchors.fill: parent
         inkColor: root.inkColor
         thumbnail: root.shownTrack.thumbnail || ""
-        motionSink: canvasLoader.opacity > 0 && !root.swapped && root.canvasItem ? root.canvasItem.frameSink : null
+        motionSink: canvasHost.opacity > 0 && !root.swapped && root.canvasItem ? root.canvasItem.frameSink : null
+        sharedBackdrop: motionSink && root.sharedBackdrop?.trackAccent.a ? root.sharedBackdrop : null
         reveal: root.reveal
         split: root.split
         playing: root.visible && root.playing
@@ -203,7 +203,7 @@ Item {
 
     CanvasStageWash {
         anchors.fill: parent
-        source: canvasLoader.item
+        source: root.canvasItem
         stageRect: Qt.rect(artHolder.x, artHolder.y, artHolder.width * artHolder.flight, artHolder.height * artHolder.flight)
         shape: root.stageShape * backdrop.stage0
         inkColor: root.inkColor
@@ -279,8 +279,8 @@ Item {
         height: root.artHeight
         accentColor: root.accentColor
         thumbnail: root.shownTrack.thumbnail || ""
-        motionCover: root.stageShape < 0.999 && !root.swapped ? root.canvasItem : null
-        motionOpacity: canvasLoader.opacity
+        motionAccent: root.stageShape < 0.999 && !root.swapped ? backdrop.motionAccent : "transparent"
+        motionOpacity: canvasHost.opacity
         strength: (1 - root.stageShape) * root.stage30 * artHolder.idleScale
         pulse: root.pulse
         playing: root.playing
@@ -340,19 +340,11 @@ Item {
                 maskSpreadAtMin: 1
             }
 
-            Loader {
-                id: canvasLoader
+            Item {
+                id: canvasHost
                 anchors.fill: parent
-                active: root.animatedArtworkEnabled && !!root.animatedArtworkUrl && root.canvasRetained
-                opacity: root.reveal * (root.crossfadeActive ? 1 - Math.min(1, root.crossfadeProgress / 0.15) : 1)
-
-                sourceComponent: Component {
-                    AnimatedArtwork {
-                        radius: art.radius
-                        source: root.animatedArtworkUrl
-                        playing: root.playing
-                    }
-                }
+                readonly property real radius: art.radius
+                opacity: root.crossfadeActive ? 1 - Math.min(1, root.crossfadeProgress / 0.15) : 1
             }
 
             CanvasStageShade {

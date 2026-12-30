@@ -186,6 +186,35 @@ void KawarpBackground::setMotionSink(QObject *value) {
     emit motionSinkChanged();
 }
 
+// Share the prepared frame while the cover moves between views.
+void KawarpBackground::setMotionSource(QQuickItem *item) {
+    auto *provider = qobject_cast<KawarpBackground *>(item);
+    if (provider == m_provider || provider == this) return;
+    if (m_provider && m_provider->m_fullscreen == this) {
+        m_provider->m_time = m_time;
+        m_provider->m_fullscreen.clear();
+    }
+    resetMotion();
+    m_provider = provider;
+    if (provider) {
+        provider->m_fullscreen = this;
+        m_time = provider->m_time;
+        if (provider->m_live) showMotion(provider->m_next, 0.1);
+    }
+    emit motionSourceChanged();
+}
+
+bool KawarpBackground::needsMotionImage() const {
+    if (m_throttled) return false;
+    return (m_running && isVisible()) || (m_fullscreen && m_fullscreen->m_running
+        && m_fullscreen->isVisible() && !m_fullscreen->m_throttled);
+}
+
+void KawarpBackground::showMotion(const QImage &image, double duration) {
+    m_live = true;
+    present(image, duration);
+}
+
 void KawarpBackground::setMotionAccent(QColor color) {
     if (m_motionAccent == color) return;
     m_motionAccent = color;
@@ -219,7 +248,7 @@ void KawarpBackground::sampleMotion() {
         return;
     }
     const auto timestamp = frame.startTime();
-    const bool paint = m_running && !m_throttled && isVisible();
+    const bool paint = needsMotionImage();
     if (timestamp >= 0 && timestamp == m_lastTimestamp && (!paint || m_lastSamplePainted)) return;
     m_busy = true;
     const auto epoch = m_motionEpoch;
@@ -236,11 +265,11 @@ void KawarpBackground::sampleMotion() {
         }
         setMotionAccent(accent);
         m_lastTimestamp = timestamp;
-        m_lastSamplePainted = !image.isNull() && m_running && !m_throttled && isVisible();
+        m_lastSamplePainted = !image.isNull() && needsMotionImage();
         if (!m_lastSamplePainted) return;
         const double duration = m_live ? m_sampleTimer.interval() * .0013 : 0.32;
-        m_live = true;
-        present(image, duration);
+        showMotion(image, duration);
+        if (m_fullscreen) m_fullscreen->showMotion(image, duration);
     });
     watcher->setFuture(QtConcurrent::run([frame, paint] {
         const auto image = frame.toImage();

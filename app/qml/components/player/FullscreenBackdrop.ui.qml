@@ -28,7 +28,9 @@ Item {
     property color inkColor: "#0b0d0a"
     property url thumbnail: ""
     property QtObject motionSink: null
-    readonly property alias motionAccent: warp.displayAccent
+    property Item sharedBackdrop: null
+    readonly property color sharedAccent: sharedBackdrop?.trackAccent ?? "transparent"
+    readonly property color motionAccent: sharedAccent.a > 0 ? sharedAccent : warp.displayAccent
     // 0 closed, 1 open.
     property real reveal: 1
     // Solo (0) to side-by-side (1) layout; darkens the lyrics edge.
@@ -48,7 +50,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Qt.darker(backdrop.inkColor, 1.3)
+        color: backdrop.sharedAccent.a ? Qt.tint(backdrop.inkColor, Qt.alpha(backdrop.sharedAccent, 0.33))
+                                       : Qt.darker(backdrop.inkColor, 1.3)
     }
 
     Image {
@@ -80,7 +83,7 @@ Item {
         // Blur a small texture and scale the result, including on ultrawide displays.
         scale: Math.max(backdrop.width, backdrop.height) * 1.42 / width
         // Keep the fallback through entry, exit, and the warp's opacity fade.
-        active: warp.opacity < 1 || backdrop.stage0 < 1
+        active: !backdrop.sharedAccent.a && (warp.opacity < 1 || backdrop.stage0 < 1)
         sourceComponent: MultiEffect {
             anchors.fill: parent
             source: blurSource
@@ -98,7 +101,8 @@ Item {
         id: warp
         anchors.fill: parent
         source: backdrop.visible ? backdrop.thumbnail : ""
-        motionSink: backdrop.motionSink
+        motionSource: backdrop.sharedBackdrop
+        motionSink: backdrop.sharedBackdrop ? null : backdrop.motionSink
         watchAccent: backdrop.playing && backdrop.visible && !OrchardWindowState.artworkIdle
         running: backdrop.warpRunning
         throttled: backdrop.warpThrottled
@@ -107,7 +111,7 @@ Item {
         saturation: backdrop.warpSaturation
         brightness: backdrop.warpBrightness
         opacity: ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 700 } }
+        Behavior on opacity { enabled: !backdrop.sharedBackdrop; NumberAnimation { duration: 700 } }
     }
 
     // Ink falls in from the edges so text keeps its contrast on bright covers.

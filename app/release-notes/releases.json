@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.1.7",
+    "date": "2026-12-29",
+    "title": "One continuous cover",
+    "sections": [
+      {
+        "title": "Playback",
+        "items": [
+          "Open and close the full player without restarting the animated cover. The mini player and queue stay on the same frame, even on pause.",
+          "The glow behind the cover pulses with the music in the color of the current frame. Still covers keep their soft multicolor glow."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.6",
     "date": "2026-12-29",
     "title": "Artwork-colored logo",

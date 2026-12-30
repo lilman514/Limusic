@@ -26,6 +26,9 @@ ImmersiveBackground {
     id: root
 
     property Item queueArtworkTarget: null
+    property Item fullscreenArtworkTarget: null
+    readonly property Item artworkTarget: fullscreenArtworkTarget || queueArtworkTarget
+    property string trackSource: OrchardPlayback.animatedArtworkUrl || ""
     property var cover: null
     property string detailThumbnail: ""
     property bool playerVisible: false
@@ -33,15 +36,15 @@ ImmersiveBackground {
 
     readonly property bool matchesTrack: !!cover?.frameSink && !!OrchardPlayback.track.id
         && ((!!OrchardPlayback.track.thumbnail && OrchardPlayback.track.thumbnail === detailThumbnail)
-            || (!!OrchardPlayback.animatedArtworkUrl && cover.source.toString() === OrchardPlayback.animatedArtworkUrl))
-    readonly property bool detailCover: !!cover?.frameSink && !queueArtworkTarget
-        && (matchesTrack || (!OrchardPlayback.track.thumbnail && !OrchardPlayback.animatedArtworkUrl))
+            || (!!trackSource && cover.source.toString() === trackSource))
+    readonly property bool detailCover: !trackSource && !!cover?.frameSink && !artworkTarget
+        && (matchesTrack || !OrchardPlayback.track.thumbnail)
     readonly property bool trackMotion: OrchardAppearance.animatedArtworkEnabled && !!OrchardPlayback.track.id
         && (!detailCover || matchesTrack)
     readonly property color trackAccent: trackMotion ? displayAccent : "transparent"
-    readonly property Item trackArtwork: !trackMotion || !playerVisible ? null
+    readonly property Item trackArtwork: !trackMotion || !followTrack ? null
         : detailCover ? (cover?.live ? cover : null) : (trackLoop.item?.live ? trackLoop.item : null)
-    readonly property bool followTrack: playerVisible || !!queueArtworkTarget
+    readonly property bool followTrack: playerVisible || !!artworkTarget
 
     source: OrchardAppearance.immersiveBackground ? (OrchardPlayback.track.thumbnail || detailThumbnail) : ""
     visible: OrchardAppearance.immersiveBackground
@@ -58,19 +61,18 @@ ImmersiveBackground {
 
     Loader {
         id: trackLoop
-        // The player colors can stay live with the background switched off.
-        parent: root.queueArtworkTarget || root.parent
-        // Keep the video crop square when only the player thumbnail is visible.
-        width: root.queueArtworkTarget?.width ?? 96
-        height: width
-        opacity: root.queueArtworkTarget ? 1 : 0
-        active: OrchardAppearance.animatedArtworkEnabled && !!OrchardPlayback.animatedArtworkUrl
-            && root.followTrack && !root.detailCover
+        // Move the running video with the cover. Its lifetime belongs to the song.
+        parent: root.artworkTarget || root.parent
+        width: root.artworkTarget?.width ?? 96
+        height: root.artworkTarget?.height ?? 96
+        opacity: root.artworkTarget ? 1 : 0
+        active: OrchardAppearance.animatedArtworkEnabled && !!root.trackSource && root.followTrack
         sourceComponent: AnimatedArtwork {
             objectName: "trackCover"
-            source: OrchardPlayback.animatedArtworkUrl
-            radius: root.queueArtworkTarget?.radius || 0
-            cachedOnly: !root.queueArtworkTarget && !shouldPlay
+            source: root.trackSource
+            radius: root.artworkTarget?.radius || 0
+            followsPlayer: true
+            cachedOnly: !shouldPlay
             playing: OrchardPlayback.playing && root.followTrack
         }
     }

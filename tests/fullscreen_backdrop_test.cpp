@@ -158,6 +158,31 @@ private slots:
     QVERIFY(!backdrop.m_sampleTimer.isActive());
   }
 
+  void fullscreenInheritsThePausedFrameAndUpdatesTheHiddenScene() {
+    KawarpBackground scene, full;
+    QVideoSink sink;
+    QImage cover(64, 64, QImage::Format_RGB32);
+    cover.fill(Qt::blue);
+    sink.setVideoFrame(QVideoFrame(cover));
+    scene.setRunning(true);
+    scene.setMotionSink(&sink);
+    QTRY_VERIFY(scene.m_live);
+    scene.setRunning(false);
+    full.setMotionSource(&scene);
+    QCOMPARE(full.m_next, scene.m_next);
+    QVERIFY(!full.m_sampleTimer.isActive());
+    scene.setVisible(false);
+    scene.setWatchAccent(true);
+    full.setRunning(true);
+    cover.fill(Qt::green);
+    sink.setVideoFrame(QVideoFrame(cover));
+    QTRY_VERIFY(full.m_next.pixelColor(64, 64).green() > 160);
+    QCOMPARE(scene.m_next, full.m_next);
+    full.setMotionSource(nullptr);
+    QVERIFY(!scene.m_fullscreen && !full.m_live);
+    QVERIFY(scene.m_live);
+  }
+
   void visibleCoverCanTintControlsWithTheWarpOff() {
     QQuickItem host;
     KawarpBackground backdrop(&host);
@@ -178,52 +203,111 @@ private slots:
     QVERIFY(!backdrop.m_sampleTimer.isActive());
   }
 
-  void coverGlowUsesOnlyTheDisplayedLoop() {
+  void coverGlowUsesOnlyTheDisplayedLoop() { checkGlow(false); }
+
+  void coverGlowRendersLiveTint() {
+    if (qEnvironmentVariableIntValue("LIMUSIC_TEST_GLOW") != 1)
+      QSKIP("Use LIMUSIC_TEST_GLOW=1 with the native Qt Quick renderer.");
+    checkGlow(true);
+  }
+
+private:
+  static void checkGlow(bool render) {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QImage frame(64, 64, QImage::Format_RGB32);
+    frame.fill(QColor("#ff6400"));
+    const auto file = directory.filePath("orange.png");
+    QVERIFY(frame.save(file));
+
     QQmlEngine engine;
-    QQmlPropertyMap windowState;
+    QQmlPropertyMap windowState, appearance;
     windowState.insert("idle", false);
+    windowState.insert("artworkIdle", false);
+    appearance.insert("backgroundQuality", "medium");
     engine.rootContext()->setContextProperty("OrchardWindowState", &windowState);
+    engine.rootContext()->setContextProperty("OrchardAppearance", &appearance);
+    QVideoSink sink;
+    QQuickWindow window;
+    window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+    window.setGeometry(-7200, -7200, 360, 360);
+    window.setColor(Qt::black);
     QQmlComponent component(&engine);
     component.setData(R"(
       import QtQuick
       Item {
         width: 360; height: 360
-        Rectangle {
-          id: video
-          objectName: "testCover"
-          property bool live: false
-          width: 180; height: 180
-          color: "dodgerblue"
+        FullscreenBackdrop {
+          id: colors
+          objectName: "glowColors"
+          playing: true
         }
         CoverGlow {
           objectName: "glow"
-          anchors.fill: parent
-          motionCover: video
+          anchors.centerIn: parent
+          width: 180; height: 180
+          playing: true
+          reactive: true
+          pulse: 1
+          motionAccent: colors.motionAccent
         }
+        Rectangle { anchors.centerIn: parent; width: 180; height: 180; color: "black" }
       })", QUrl::fromLocalFile(QStringLiteral(ORCHARD_SOURCE_DIR "/app/qml/components/player/glow-test.qml")));
-    QScopedPointer<QObject> root(component.create());
+    QScopedPointer<QObject> root(component.createWithInitialProperties({
+        {"parent", QVariant::fromValue(window.contentItem())}}));
     QVERIFY2(root, qPrintable(component.errorString()));
-    auto *cover = root->findChild<QQuickItem *>("testCover");
+    auto *colors = root->findChild<QQuickItem *>("glowColors");
     auto *glow = root->findChild<QQuickItem *>("glow");
-    auto *light = root->findChild<QQuickItem *>("coverLightFrame");
-    QVERIFY(cover && glow && light);
-    const auto source = [&] { return light->property("sourceItem").value<QQuickItem *>(); };
-    QVERIFY(!source());
-    cover->setProperty("live", true);
-    QCOMPARE(source(), cover);
-    QVERIFY(light->property("live").toBool() && !light->property("hideSource").toBool());
+    auto *still = root->findChild<QQuickItem *>("coverGlowStill");
+    auto *tint = root->findChild<QQuickItem *>("coverGlowTint");
+    QVERIFY(colors && glow && still && tint);
+    if (render) window.show();
+    glow->setProperty("thumbnail", QUrl::fromLocalFile(file));
+    QTRY_COMPARE_WITH_TIMEOUT(still->opacity(), 1., 2000);
+    const auto color = [&] { return tint->property("color").value<QColor>(); };
+    const auto halo = [&](const char *label) {
+      // Average the light outside the left edge, clear of the cover and its corners.
+      QTest::qWait(150);
+      const auto shot = window.grabWindow();
+      const auto dpr = window.devicePixelRatio();
+      const QRect area(qRound(76*dpr), qRound(146*dpr), qRound(10*dpr), qRound(68*dpr));
+      const auto pixel = shot.copy(area).scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0);
+      qInfo() << "Rendered halo" << label << pixel.name();
+      return pixel;
+    };
+
+    frame.fill(Qt::blue);
+    sink.setVideoFrame(QVideoFrame(frame));
+    colors->setProperty("motionSink", QVariant::fromValue<QObject *>(&sink));
+    QTRY_VERIFY_WITH_TIMEOUT(color().blue() > color().red() + 60, 2000);
+    QCOMPARE(still->opacity(), 0.);
+    if (render) {
+      const auto blue = halo("blue");
+      QVERIFY(blue.blue() > blue.red() + 6);
+    }
     glow->setProperty("motionOpacity", .5);
-    QCOMPARE(light->opacity(), .5);
+    QCOMPARE(still->opacity(), .5);
     glow->setProperty("motionOpacity", 0.);
-    QVERIFY(!source());
+    QCOMPARE(still->opacity(), 1.);
     glow->setProperty("motionOpacity", 1.);
-    QCOMPARE(source(), cover);
-    glow->setVisible(false);
-    QVERIFY(!source());
-    glow->setVisible(true);
-    cover->setProperty("live", false);
-    QVERIFY(!source());
+    frame.fill(Qt::green);
+    sink.setVideoFrame(QVideoFrame(frame));
+    QTRY_VERIFY_WITH_TIMEOUT(color().green() > color().blue() + 60, 2000);
+    QCOMPARE(still->opacity(), 0.);
+    if (render) {
+      const auto green = halo("green");
+      QVERIFY(green.green() > green.red() + 6);
+    }
+    colors->setProperty("motionSink", QVariant::fromValue<QObject *>(nullptr));
+    QCOMPARE(still->opacity(), 1.);
+    QCOMPARE(color(), glow->property("accentColor").value<QColor>());
+    if (render) {
+      const auto orange = halo("static orange");
+      QVERIFY(orange.red() > orange.blue() + 6);
+    }
   }
+
+private slots:
 
   void preservesFallbackAnimationState() {
     QTemporaryDir directory;

@@ -30,6 +30,7 @@ Item {
     id: root
 
     readonly property alias motionCover: hero.motionCover
+    readonly property alias motionUrl: hero.animatedArtwork
     property bool sharedBackground: false
     property var detail: OrchardPlaylist.detail || ({})
     property var artworkPalette: OrchardPlaylist.palette || ({})

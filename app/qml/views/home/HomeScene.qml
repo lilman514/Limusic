@@ -36,6 +36,29 @@ Item {
     // HomeShell: owns navigation, history and overlays.
     required property Item shell
     property Item queueArtworkTarget: null
+    property alias fullscreenArtworkTarget: immersive.fullscreenArtworkTarget
+    readonly property string tallTrack: OrchardAppearance.fullscreenCanvasStage && OrchardAppearance.animatedArtworkEnabled
+        ? (OrchardPlayback.track.id || "") : ""
+    property string tallUrl: ""
+    readonly property bool portraitLoop: !!tallUrl || /\.cnvs\.mp4/.test(immersive.trackSource)
+
+    // Select the optional tall version once per track, independently of the player size.
+    onTallTrackChanged: {
+        tallUrl = "";
+        const track = OrchardPlayback.track;
+        if (tallTrack && track.title)
+            OrchardAnimatedArtwork.requestTallVideo(track.title, track.artist || "", track.album || "");
+    }
+
+    Connections {
+        target: OrchardAnimatedArtwork
+        function onTallVideoResolved(title, artist, url) {
+            const track = OrchardPlayback.track;
+            if (scene.tallTrack && title === track.title && artist === (track.artist || ""))
+                scene.tallUrl = url;
+        }
+    }
+
     // Bottom inset that keeps page content clear of the floating player.
     property real dockHeight: 0
     property real sidebarWidth: width < 1100 ? 76 : 218
@@ -103,7 +126,10 @@ Item {
         cover: (albumLoader.item || playlistLoader.item)?.motionCover ?? null
         detailThumbnail: scene.detailThumbnail()
         queueArtworkTarget: scene.queueArtworkTarget
-        playerVisible: scene.visible && scene.shell.visible && !scene.shell.fullscreenOpen
+        trackSource: scene.tallUrl || OrchardPlayback.animatedArtworkUrl
+            || (detailThumbnail && OrchardPlayback.track.thumbnail === detailThumbnail
+                ? (albumLoader.item || playlistLoader.item)?.motionUrl || "" : "")
+        playerVisible: scene.shell.visible && !scene.shell.videoCovered
         covered: videoAmbient.covering
     }
 

@@ -34,6 +34,7 @@ class KawarpBackground : public QQuickItem {
     Q_PROPERTY(QUrl source READ source WRITE setSource NOTIFY sourceChanged)
     Q_PROPERTY(QObject *motionSink READ motionSink WRITE setMotionSink NOTIFY motionSinkChanged)
     Q_PROPERTY(QColor motionAccent READ motionAccent NOTIFY motionAccentChanged)
+    Q_PROPERTY(QQuickItem *motionSource READ motionSource WRITE setMotionSource NOTIFY motionSourceChanged)
     Q_PROPERTY(bool watchAccent READ watchAccent WRITE setWatchAccent NOTIFY watchAccentChanged)
     Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)
     Q_PROPERTY(bool throttled READ throttled WRITE setThrottled NOTIFY throttledChanged)
@@ -48,6 +49,8 @@ public:
     QUrl source() const { return m_source; }
     QObject *motionSink() const;
     QColor motionAccent() const { return m_motionAccent; }
+    QQuickItem *motionSource() const { return m_provider; }
+    void setMotionSource(QQuickItem *item);
     bool watchAccent() const { return m_watchAccent; }
     bool running() const { return m_running; }
     bool throttled() const { return m_throttled; }
@@ -72,6 +75,7 @@ signals:
     void sourceChanged();
     void motionSinkChanged();
     void motionAccentChanged();
+    void motionSourceChanged();
     void watchAccentChanged();
     void runningChanged();
     void throttledChanged();
@@ -86,6 +90,8 @@ private:
     void present(const QImage &image, double duration);
     void setMotionAccent(QColor color);
     void sampleMotion();
+    bool needsMotionImage() const;
+    void showMotion(const QImage &image, double duration);
     void resetMotion();
     void syncTimer();
     void tick();
@@ -94,6 +100,7 @@ private:
     QUrl m_source;
     QImage m_previous, m_next, m_still;
     QPointer<QVideoSink> m_motionSink;
+    QPointer<KawarpBackground> m_provider, m_fullscreen;
     QMetaObject::Connection m_destroyed;
     QTimer m_sampleTimer;
     quint64 m_motionEpoch{0};

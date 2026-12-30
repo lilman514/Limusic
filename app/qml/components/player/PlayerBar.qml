@@ -307,7 +307,8 @@ Item {
                     textureSize: Qt.size(96, 96)
                     visible: false
                     hideSource: false
-                    live: OrchardPlayback.playing && !OrchardWindowState.artworkIdle
+                    // The decoder pauses. Keep its final frame available after a resize or reparent.
+                    live: true
                     smooth: true
                 }
 

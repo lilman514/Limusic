@@ -25,8 +25,9 @@ Item {
 
     property url thumbnail: ""
     property color accentColor: "#f0eee7"
-    property Item motionCover: null
+    property color motionAccent: "transparent"
     property real motionOpacity: 1
+    readonly property real motionWeight: motionAccent.a > 0 ? Math.max(0, Math.min(1, motionOpacity)) : 0
     property real strength: 1
     property real pulse: 0
     property bool playing: false
@@ -39,32 +40,24 @@ Item {
         layer.enabled: true
 
         Rectangle {
+            objectName: "coverGlowTint"
             anchors.fill: parent
             radius: 24
-            color: root.accentColor
+            color: root.motionWeight > 0 ? root.motionAccent : root.accentColor
         }
 
         Image {
+            objectName: "coverGlowStill"
             anchors.fill: parent
             source: root.thumbnail
             sourceSize.width: 64
             sourceSize.height: 64
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            opacity: status === Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 400 } }
-        }
-
-        ShaderEffectSource {
-            objectName: "coverLightFrame"
-            anchors.fill: parent
-            sourceItem: root.visible && root.motionOpacity > 0 && root.motionCover?.live ? root.motionCover : null
-            visible: sourceItem !== null
-            opacity: root.motionOpacity
-            textureSize: Qt.size(128, 128)
-            hideSource: false
-            live: true
-            smooth: true
+            // Only the thumbnail load needs easing. The live accent and cover dissolve already animate.
+            property real loadOpacity: status === Image.Ready ? 1 : 0
+            Behavior on loadOpacity { NumberAnimation { duration: 400 } }
+            opacity: loadOpacity * (1 - root.motionWeight)
         }
     }
 

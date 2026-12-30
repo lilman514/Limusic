@@ -3,8 +3,11 @@
 #include <QColor>
 #include <QTemporaryDir>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QImage>
+#include <QMediaPlayer>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -13,6 +16,8 @@
 #include <QQuickWindow>
 #include <QTextStream>
 #include <QTimer>
+#include <QVideoFrame>
+#include <QVideoSink>
 #include <memory>
 
 namespace {
@@ -40,8 +45,11 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
   QQuickWindow window;
   const auto loop = qEnvironmentVariable("LIMUSIC_TEST_COVER");
   if (!loop.isEmpty()) {
-    window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
-    window.setPosition(-7200, -7200);
+    // A native surface keeps the video texture alive across repeated frame captures.
+    window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus
+                    | Qt::WindowTransparentForInput | Qt::WindowStaysOnBottomHint);
+    window.setOpacity(.01);
+    window.setPosition(40, 40);
   }
   window.resize(1160, 300);
   window.setColor(QColor("#14171c"));
@@ -102,6 +110,7 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
     Item {
       width: 1160; height: 300
       property bool showingQueue: false
+      property real reveal: 0
       property Item testFrame: null
       property color sample: "transparent"
       property bool simulated: true
@@ -113,6 +122,7 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
       }
       Rectangle {
         id: scene
+        visible: parent.reveal < 1
         anchors.fill: parent
         color: "#14171c"
         layer.enabled: true
@@ -121,7 +131,36 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
           anchors.fill: parent
           playerVisible: true
           queueArtworkTarget: parent.parent.showingQueue ? queueCover : null
+          fullscreenArtworkTarget: largeCover.visible ? largeCover : null
         }
+      }
+      FullscreenBackdrop {
+        id: largeBackdrop
+        objectName: "largeBackdrop"
+        visible: largeCover.visible
+        anchors.fill: largeCover
+        playing: visible && OrchardPlayback.playing
+        warpRunning: playing
+        thumbnail: OrchardPlayback.track.thumbnail || ""
+        motionSink: visible ? backdropArt.trackArtwork?.frameSink ?? null : null
+        sharedBackdrop: motionSink && backdropArt.trackAccent.a ? backdropArt : null
+      }
+      CoverGlow {
+        objectName: "liveGlow"
+        anchors.fill: largeCover
+        visible: largeCover.visible
+        playing: OrchardPlayback.playing
+        reactive: true
+        pulse: 1
+        thumbnail: largeBackdrop.thumbnail
+        motionAccent: largeBackdrop.motionAccent
+      }
+      Item {
+        id: largeCover
+        objectName: "fullscreenTestCover"
+        readonly property real radius: 18
+        visible: parent.reveal > 0
+        x: 490; y: 24; width: 184; height: 184
       }
       Item {
         id: queueCover
@@ -132,6 +171,8 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
       PlayerBar {
         id: bar
         objectName: "testPlayerBar"
+        visible: scene.visible
+        coverInFlight: largeCover.visible
         motionAccent: parent.simulated ? parent.sample : backdropArt.trackAccent
         motionCover: parent.testFrame || backdropArt.trackArtwork
         width: 1120; height: implicitHeight; x: 20; y: canopy ? 16 : 220
@@ -144,7 +185,8 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
   if (!root) { out << component.errorString(); return false; }
   qobject_cast<QQuickItem *>(root.get())->setParentItem(window.contentItem());
   window.show();
-  settleBar(750); // Let the 600 ms still palette animation settle.
+  window.grabWindow();
+  settleBar(loop.isEmpty() ? 750 : 1400); // Allow the first native frame and still palette animation to settle.
   auto *bar = root->findChild<QQuickItem *>("testPlayerBar");
   if (!bar) return false;
   const auto still = bar->property("stillAccent").value<QColor>();
@@ -248,9 +290,9 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
   playback.insert("crossfadeProgress", .16);
   if (source() || mask->isVisible()) return fail("end fade");
   playback.insert("crossfadeActive", false);
-  bar->setProperty("coverInFlight", true);
+  root->setProperty("reveal", .5);
   if (source()) return fail("cover in flight");
-  bar->setProperty("coverInFlight", false);
+  root->setProperty("reveal", 0.);
   appearance.insert("layoutStyle", "glade");
   settleBar();
   window.grabWindow(); // Force layout even when the native test window is off screen.
@@ -290,14 +332,70 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
   out << "Animated logo " << firstTint.name() << " to " << logoSample().name() << '\n';
   playback.insert("playing", false);
   settleBar(350);
-  const auto paused = pixels(mask, window.grabWindow());
+  const auto pausedWindow = window.grabWindow();
+  if (!folder.isEmpty()) pausedWindow.save(QDir(folder).filePath("paused-mini.png"));
+  const auto paused = pixels(mask, pausedWindow);
   const auto held = logoSample();
   settleBar(300);
-  if (pixels(mask, window.grabWindow()) != paused || logoSample() != held) return fail("paused frame and tint");
+  const auto heldWindow = window.grabWindow();
+  if (!folder.isEmpty()) heldWindow.save(QDir(folder).filePath("paused-held.png"));
+  if (pixels(mask, heldWindow) != paused) return fail("paused frame");
+  if (logoSample() != held) return fail("paused tint");
+  auto *full = root->findChild<QQuickItem *>("fullscreenTestCover");
+  QPointer<QVideoSink> sink = qobject_cast<QVideoSink *>(part(cover, "frameSink"));
+  auto *decoder = cover->findChild<QMediaPlayer *>();
+  auto *light = root->findChild<QQuickItem *>("liveGlow");
+  if (!full || !sink || !decoder || !light) return fail("shared decoder");
+  const auto durationUs = decoder->duration() * 1000;
+  const auto pausedTime = sink->videoFrame().startTime();
+  if (pausedTime < 0) return fail("cover timestamp");
+  const auto expand = [&](double reveal, int waitMs) {
+    const auto tint = bar->property("motionAccent").value<QColor>();
+    const bool playing = playback.value("playing").toBool();
+    root->setProperty("reveal", reveal);
+    if (!tint.alpha() || !matches(bar, "motionAccent", tint, "expansion tint")) return false;
+    settleBar(waitMs);
+    window.grabWindow();
+    if (!sink || part(bar, "motionCover") != cover || part(cover, "frameSink") != sink.data() ||
+        !cover->isVisible() || cover->property("shouldPlay").toBool() != playing ||
+        !bar->property("motionActive").toBool()) return false;
+    if (reveal > 0) {
+      if (!matches(light, "motionAccent", bar->property("motionAccent").value<QColor>(), "glow tint")) return false;
+      if (source() || !full->isAncestorOf(cover) || cover->size() != full->size()) return false;
+    } else if (source() != cover || full->isAncestorOf(cover)) return false;
+    return playing || (sink->videoFrame().startTime() == pausedTime && logoSample() == held);
+  };
+  for (double reveal : {.3, 1., .6, 0.}) {
+    if (!expand(reveal, 70)) return fail("paused fullscreen handoff");
+    if (reveal == 1.) {
+      const auto fullWindow = window.grabWindow();
+      if (!folder.isEmpty()) fullWindow.save(QDir(folder).filePath("paused-full.png"));
+      const auto pixel = pixels(full, fullWindow).pixelColor(8, 8);
+      const auto mini = paused.pixelColor(8, 8);
+      out << "Paused fullscreen " << pixel.name() << " mini " << mini.name() << '\n';
+      if (qAbs(pixel.red()-mini.red()) + qAbs(pixel.green()-mini.green()) + qAbs(pixel.blue()-mini.blue()) > 70)
+        return fail("paused fullscreen pixels");
+    }
+  }
+  if (pixels(mask, window.grabWindow()) != paused) return fail("paused mini cover after closing");
+  out << "Held cover frame at " << pausedTime << " us through expansion and return.\n";
   root->setProperty("showingQueue", true);
   playback.insert("playing", true);
   settleBar(450);
   if (!queue || source() != cover || cover->parentItem()->parentItem() != queue) return fail("queue cover");
+  QElapsedTimer elapsed;
+  elapsed.start();
+  const auto initialTime = sink->videoFrame().startTime();
+  qint64 advanced = 0;
+  for (double reveal : {.25, 1., .8, .2, .65, 1., .35, 0.}) {
+    if (!expand(reveal, 65)) return fail("playing fullscreen reversal");
+    auto delta = sink->videoFrame().startTime() - initialTime;
+    if (delta < 0) delta += durationUs;
+    if (delta < advanced || delta > (elapsed.elapsed() + 200) * 1000) return fail("cover time discontinuity");
+    advanced = delta;
+  }
+  if (!advanced || !queue->isAncestorOf(cover)) return fail("queue playback after closing");
+  out << "Continuous cover advanced " << advanced << " us in " << elapsed.elapsed() << " ms across reversals.\n";
   for (const auto *layout : {"glade", "canopy"}) {
     appearance.insert("layoutStyle", layout);
     settleBar(250);
