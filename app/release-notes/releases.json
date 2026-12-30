@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.2.2",
+    "date": "2026-12-30",
+    "title": "Refreshing the taskbar artwork",
+    "sections": [
+      {
+        "title": "Windows",
+        "items": [
+          "Limusic refreshes the pinned icon when the album colour changes and checks for missed updates when an auto-hidden taskbar returns."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.2.1",
     "date": "2026-12-30",
     "title": "One taskbar button for Limusic",

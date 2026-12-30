@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 #include "windows_shortcuts.h"
+#include "taskbar_reveal.h"
 
 #include <QEvent>
 #include <QFutureWatcher>
@@ -21,26 +22,31 @@ inline bool writeIcon(const QString &path, const QImage &image) {
     return file.open(QIODevice::WriteOnly) && image.save(&file, "ICO") && file.commit();
 }
 
-inline bool updateImage(const QString &path, const QImage &image, const QStringList &links) {
-    const auto icon = QDir::toNativeSeparators(path).toStdWString();
+enum class Publication { Failed, Primary, Both };
+
+inline Publication updateImage(const QString &path, const QString &alternate,
+                               const QImage &image, const QStringList &links) {
     const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const auto done = qScopeGuard([&] { if (SUCCEEDED(init)) CoUninitialize(); });
-    // The shortcut and its source ICO can occupy separate Shell cache entries.
-    QList<int> indices;
-    const auto paths = links + QStringList{path};
-    for (const auto &file : paths) {
-        SHFILEINFOW info{};
-        const auto name = QDir::toNativeSeparators(file).toStdWString();
-        if (SHGetFileInfoW(name.c_str(), 0, &info, sizeof(info), SHGFI_SYSICONINDEX)
-            && info.iIcon > 0 && !indices.contains(info.iIcon)) indices.append(info.iIcon);
-    }
-    if (!writeIcon(path, image)) return false;
-    for (int index : indices) SHUpdateImageW(icon.c_str(), 0, 0, index);
-    for (const auto &file : paths) {
-        const auto name = QDir::toNativeSeparators(file).toStdWString();
-        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, name.c_str(), nullptr);
-    }
-    return true;
+    if (!writeIcon(path, image)) return Publication::Failed;
+    const bool both = writeIcon(alternate, image);
+    const auto notify = [](const QString &source, const QStringList &paths) {
+        const auto icon = QDir::toNativeSeparators(source).toStdWString();
+        QList<int> indices;
+        for (const auto &file : paths) {
+            SHFILEINFOW info{};
+            const auto name = QDir::toNativeSeparators(file).toStdWString();
+            if (SHGetFileInfoW(name.c_str(), 0, &info, sizeof(info), SHGFI_SYSICONINDEX)
+                && info.iIcon > 0 && !indices.contains(info.iIcon)) {
+                indices.append(info.iIcon);
+                SHUpdateImageW(icon.c_str(), 0, 0, info.iIcon);
+            }
+            SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, name.c_str(), nullptr);
+        }
+    };
+    notify(path, links + QStringList{path});
+    if (both) notify(alternate, {alternate});
+    return both ? Publication::Both : Publication::Primary;
 }
 
 // Set the relaunch metadata before the window ID. Explorer can query the
@@ -51,15 +57,21 @@ public:
         clear();
         if (!window || FAILED(SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&m_properties)))) return false;
         const auto player = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
-        m_icon = QDir::toNativeSeparators(icon) + ",0";
         if (set(PKEY_AppUserModel_RelaunchCommand, '"' + player + '"') &&
             set(PKEY_AppUserModel_RelaunchDisplayNameResource, '@' + player + ",-101") &&
-            refresh() && set(PKEY_AppUserModel_ID, QString::fromWCharArray(windowsId))) return true;
+            refresh(icon)) return true;
         clear();
         return false;
     }
 
-    bool refresh() { return m_properties && set(PKEY_AppUserModel_RelaunchIconResource, m_icon); }
+    bool attached() const { return m_properties != nullptr; }
+
+    bool refresh(const QString &path) {
+        // Setting the ID last is the Shell's refresh notification, even for the same group.
+        return m_properties &&
+               set(PKEY_AppUserModel_RelaunchIconResource, QDir::toNativeSeparators(path) + ",0") &&
+               set(PKEY_AppUserModel_ID, QString::fromWCharArray(windowsId));
+    }
 
     void clear() {
         if (!m_properties) return;
@@ -78,12 +90,11 @@ private:
         return SUCCEEDED(m_properties->SetValue(key, data));
     }
 
-    QString m_icon;
     ComPtr<IPropertyStore> m_properties;
 };
 
-// A pinned group can keep using its shortcut image after WM_SETICON.
-// Keep one small image per installation and only refresh that Shell entry.
+// Keep shortcut paths fixed. Alternate the group resource so cached pixels
+// from a prior track cannot mask a subsequent change to the same file name.
 class TaskbarArtwork final : public QObject {
 public:
     static void attach(QWindow *window) {
@@ -116,14 +127,31 @@ public:
     }
 
     TaskbarArtwork(QWindow *window, const QString &path, const QImage &original, const QStringList &links = {})
-        : QObject(window), m_path(path), m_links(links), m_original(original) {
+        : QObject(window), m_path(path), m_frame(path + ".frame.ico"), m_links(links), m_original(original) {
         m_timer.setSingleShot(true);
         connect(&m_timer, &QTimer::timeout, this, [this] { publish(); });
-        connect(&m_job, &QFutureWatcher<bool>::finished, this, [this] {
+        m_reveal.setInterval(400);
+        connect(&m_reveal, &QTimer::timeout, this, [this] {
+            if (!m_busy && m_replay.ready(taskbarVisible())) {
+                m_reveal.stop();
+                refreshGroup();
+            }
+        });
+        connect(&m_job, &QFutureWatcher<Publication>::finished, this, [this] {
             m_busy = false;
-            if (!m_closed && m_job.result()) {
+            if (m_closed) return;
+            const auto result = m_job.result();
+            if (result != Publication::Failed) {
+                m_failures = 0;
                 m_written = m_active;
-                m_identity.refresh();
+                m_both = result == Publication::Both;
+                refreshGroup();
+                if (m_identity.attached()) {
+                    m_replay.arm();
+                    if (!m_reveal.isActive()) m_reveal.start();
+                }
+            } else if (++m_failures <= 3 && !m_timer.isActive()) {
+                m_timer.start(500 * m_failures);
             }
             if (m_pending != m_active && !m_timer.isActive()) publish();
         });
@@ -156,11 +184,16 @@ private:
         if (!m_timer.isActive()) m_timer.start(350);
     }
 
+    void refreshGroup() {
+        const bool next = m_both && !m_alternate;
+        if (m_identity.refresh(next ? m_frame : m_path)) m_alternate = next;
+    }
+
     void publish() {
         if (m_closed || m_busy || m_pending.isNull() || !different(m_written, m_pending)) return;
         m_active = m_pending;
         m_busy = true;
-        m_job.setFuture(QtConcurrent::run(updateImage, m_path, m_active, m_links));
+        m_job.setFuture(QtConcurrent::run(updateImage, m_path, m_frame, m_active, m_links));
     }
 
     void reset() {
@@ -168,16 +201,20 @@ private:
         m_closed = true;
         m_identity.clear();
         m_timer.stop();
+        m_reveal.stop();
         m_job.waitForFinished();
-        if (m_active != m_original) updateImage(m_path, m_original, m_links);
+        if (m_active != m_original || m_written != m_original) updateImage(m_path, m_frame, m_original, m_links);
     }
 
     WindowIdentity m_identity;
-    QString m_path;
+    QString m_path, m_frame;
     QStringList m_links;
     QImage m_original, m_written, m_pending, m_active;
-    QTimer m_timer;
-    QFutureWatcher<bool> m_job;
+    QTimer m_timer, m_reveal;
+    RevealRetry m_replay;
+    QFutureWatcher<Publication> m_job;
+    int m_failures = 0;
+    bool m_both = false, m_alternate = false;
     bool m_closed = false, m_busy = false;
 };
 } // namespace Limusic::Shortcuts
