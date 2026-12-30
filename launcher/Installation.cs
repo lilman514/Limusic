@@ -71,9 +71,9 @@ namespace LimusicLauncher
             var player = Player(version, arguments);
             if (String.Equals(player.FileName, typeof(Installation).Assembly.Location, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Open this download outside the installed player folder.");
-            using (Process.Start(player)) { }
             if (userInstall)
                 StartMenu.Ensure(Versions, player.FileName);
+            using (Process.Start(player)) { }
         }
 
         internal async Task Install(ReleaseFeed feed, ReleaseFeed.Release release, Action<int> percent, Action staging,

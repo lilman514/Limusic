@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "update/windows_package.h"
 #include "update/windows_updates.h"
+#include "update/windows_shortcuts.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -141,6 +142,33 @@ private slots:
     }
 
     void cleanup() { QSettings().clear(); }
+
+    void shortcutGrouping()
+    {
+        using namespace Limusic::Shortcuts;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+        const auto done = qScopeGuard([] { CoUninitialize(); });
+        const auto player = QDir::toNativeSeparators(Packages::directory(dir.path(), running) + "/Limusic.exe");
+        const auto create = [&](const QString &file, const QString &target, const wchar_t *args) {
+            ComPtr<IShellLinkW> link;
+            ComPtr<IPersistFile> disk;
+            QVERIFY(SUCCEEDED(CoCreateInstance(__uuidof(ShellLink), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))));
+            QVERIFY(SUCCEEDED(link.As(&disk)));
+            QVERIFY(SUCCEEDED(link->SetPath(target.toStdWString().c_str())));
+            QVERIFY(SUCCEEDED(link->SetArguments(args)));
+            QVERIFY(SUCCEEDED(disk->Save(QDir::toNativeSeparators(file).toStdWString().c_str(), TRUE)));
+        };
+        const auto path = dir.filePath("Limusic.lnk");
+        create(path, player, L"");
+        QCOMPARE(identify(path, dir.path()), Result::Updated);
+        QCOMPARE(identify(path, dir.path()), Result::Unchanged);
+        create(path, player, L"--custom");
+        QCOMPARE(identify(path, dir.path()), Result::Ignored);
+        create(path, player, L"");
+        QCOMPARE(identify(path, dir.path() + "/other"), Result::Ignored);
+    }
 
     void switchPersistsWithoutDisablingManualChecks()
     {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "windows_updates.h"
 #include "windows_package.h"
+#include "windows_shortcuts.h"
 #include "instance_coordinator.h"
 
 #include <QApplication>
@@ -63,6 +64,7 @@ bool WindowsUpdates::startup(const InstanceCoordinator &instance) {
     qunsetenv("LIMUSIC_HANDOFF");
     if (!m_enabled) return false;
     configureStems(m_root, m_version);
+    Shortcuts::sync(m_root);
 
     const auto arguments = [&instance] {
         auto args = QCoreApplication::arguments().mid(1);
