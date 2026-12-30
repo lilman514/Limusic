@@ -143,6 +143,7 @@ struct Overlap {
     bool deepMix = false, avoidStemExchange = false;
     int refinementRound = 0, loopBars = 0;
     bool reusedStems = false, fineTune = false;
+    const char *separator = "dsp";
     bool outgoingVoiceMeasured = false;
     bool remixOutgoing = false;
     double vocalSource = -1;

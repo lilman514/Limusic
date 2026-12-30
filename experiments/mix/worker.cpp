@@ -364,9 +364,10 @@ QJsonObject prepare(const QJsonObject &req, Audio &result) {
     const auto &x = left.analysis(style == "dj"), &y = right.analysis(style == "dj");
     if (a.size() < (window - 2) * rate || b.size() < 15 * rate)
         throw std::runtime_error("Incomplete audio window");
+    const bool benchmark = style=="dj" && pass==0 && req["measureTiming"].toBool() && req["compareEarlyBlend"].toBool();
     auto p = choose(x, y, double(a.size()) / rate, std::min(double(window), double(b.size()) / rate),
                     std::clamp(req["fadeSeconds"].toDouble(6), 1., 12.),
-                    style,
+                    benchmark ? "energy" : style,
                     std::clamp(req["intensity"].toInt(50), 0, 100), std::max(0., total - window - offset));
     const int round = pass>0 ? std::clamp(req["auditionRound"].toInt(pass),1,pass) : pass;
     const auto search = audition::select(p,req,x,y,total-offset,offset,round);
@@ -429,7 +430,7 @@ QJsonObject prepare(const QJsonObject &req, Audio &result) {
             if (overlap.leadSwap >= 0) reply["leadSwap"] = overlap.leadSwap;
             if (overlap.vocalIn >= 0.) {
                 if (overlap.stemMix) reply["technique"] = "ai_stems";
-                reply["separator"] = "umxhq";
+                reply["separator"] = QString::fromLatin1(overlap.separator);
                 reply["stemMs"] = overlap.stemMs;
                 reply["entryOptions"] = int(overlap.entryOffsets.size());
                 reply["entrySelected"] = overlap.selected;

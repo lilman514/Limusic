@@ -30,6 +30,12 @@ def check(root, worker):
     scan, legacy, quick, full, extended, different, expired, free, repeat, reset, rescan = evaluate(worker, requests)
     assert scan == rescan and legacy == reset and extended == repeat
     assert "refinePass" not in legacy[0]
+    benchmark = dict(steps[0], compareEarlyBlend=True)
+    early, ordinary, later = evaluate(worker, [benchmark, dict(benchmark, measureTiming=False),
+                                                dict(benchmark, refinePass=1)])
+    assert early[0]["strategy"] == "energy blend" and early[0]["targetBpm"] == 0
+    assert early[1] and early[1] != quick[1]
+    assert ordinary[1] == quick[1] and later[1] == full[1]
     assert quick[1] == full[1] == legacy[1]
     assert quick[0]["stemFallback"] == "quick" and quick[0]["separator"] == "dsp"
     link = next(v for v in scan[0]["pairs"] if v[:2] == [0, 1])

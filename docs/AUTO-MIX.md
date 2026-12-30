@@ -47,8 +47,22 @@ These are engineering thresholds to test by ear. They do not follow from a unive
 
 The product links describe public workflows. The scoring rules here are Limusic design decisions. No private product algorithms were inspected.
 
+## Choosing where to exchange stems
+
+[ClubCraft](https://github.com/beneaze/ClubCraft/blob/9672620d024ff7010e2a043b81b1c49341cdcb12/crates/analysis/src/mashup.rs) evaluates the fit of a vocal against the opposite backing. Limusic checks the isolated voice after timing and pitch changes. For each active 100 ms window, [the vocal check](../experiments/mix/dj_vocal_room.h) compares energy around 280 Hz to 3.6 kHz on both stereo channels. Loud midrange competition lowers the score. A backing over four times the vocal power in at least three quarters of five or more active windows rules out that mashup. Strong sub-bass alone shouldn't disqualify it.
+
+[MixWeaver](https://github.com/5pacedo9/MixWeaver/blob/6b5d03e94b8fc6ea8a18456f4ecd2330ee225801/searching/scoring.py) scores gain changes and energy over time. Limusic uses a deterministic search on the beat grid. For each eligible span and order, [the scheduler](../experiments/mix/dj_stagger.h) checks up to 12 early and 12 late gate positions. It keeps the bass switch and vocal boundaries fixed. [Quarter-beat measurements](../experiments/mix/dj_stem_schedule.h) estimate how much kit and backing would survive each pair of gains, including cancellation between decks. Quiet holes, doubled riffs and sudden changes cost points. The search keeps the starting plan on close calls and sends at most six staggered alternatives for rendering. The first playable mix bypasses this search.
+
+### Optional models
+
+- [Stem Fission](https://github.com/facebookresearch/stem-fission/tree/68b464ecb92f6d6b60747e52a46279b77e401db5) can separate short source windows on a compatible NVIDIA GPU. See [setup and fallback](../experiments/mix/STEM-FISSION.md). The provider is opt-in. The worker reports which model returned the stems. UMX-HQ remains the default local separator when installed.
+- [COCOLA](https://github.com/gladia-research-group/cocola/tree/b3ac9480cd1594d990a1d2dfabbab7cf15af8dfa) compares short vocal and backing embeddings. The [offline probe](../experiments/mix/COCOLA.md) tests compatibility and sensitivity to timing offsets. Its scores do not control playback.
+- The release contains no model weights. Keep local audio and test reports outside version control.
+
 ## Verification
 
+- [Scheduler checks](../experiments/mix/check_stem_schedule.h) cover inactive pickups, missing backing tails, repeatability, quick renders and harmonic rejection.
+- Use `check_library.py --early-blend` with a local folder, `--worker` and `--report` to request the reference. Check the returned strategy for each pair. Short tracks can still decline or use a short fade. This is a single reference render. To evaluate the player's final choice, include its refinement passes and acceptance checks.
 - [Landing tests](../experiments/mix/check_landing.h) cover competing cues, a short fill, sustained losses of bass or overall level, shorter loop selection, clipped analysis windows, quiet references and tempo ramps.
 - [Attack tests](../experiments/mix/check_locked_exchange.h) distinguish consistent early or late attacks from offbeats, alternating delays, muted parts and short runs.
 - For an offline comparison, keep ordered pairs, intensity, preferred order, local stem model, previous ratings and audition budget fixed. Record first-render success, final method, cue, longest audible overlap and energy after the actual resume. Keep preselected pairs separate from cases picked for a large score change.

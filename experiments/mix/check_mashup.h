@@ -29,6 +29,15 @@ inline bool checkMashup(bool old,int semitones) {
         (old?a:b)[i]={v,v};
         (old?b:a)[i]={guide,guide};
     }
+    const auto &singer=old ? first.voice : second.voice;
+    auto rival=singer;
+    for (auto &v:rival) { v.left*=2.3f; v.right*=2.3f; }
+    if (!vocalRoom(singer,rival).crowded() || vocalRoom(singer,singer).crowded()) return false;
+    for (int i=0;i<int(rival.size());++i) {
+        const float sub=float(.24*std::sin(i*(2.*std::numbers::pi*45./rate)));
+        rival[i]={sub,sub};
+    }
+    if (vocalRoom(singer,rival).loss>.05) return false;
     const auto trial=[&](bool reject,int ms) {
         Mashup m;
         const auto friction=[reject](const Slice &,const Slice &) { return reject?.67:0.; };

@@ -6,6 +6,11 @@
 #include <utility>
 
 namespace mixcomparison {
+inline bool separatedParts(const QJsonObject &p) {
+  const auto model = p["separator"].toString();
+  return p["stemMix"].toBool() && (model == "umxhq" || model == "stem-fission-small");
+}
+
 // The renderer sums overload energy across the entire window but reports
 // it on an eight-beat scale. Compare equal exposure across different lengths.
 inline double pressure(const QJsonObject &p) {
@@ -14,7 +19,7 @@ inline double pressure(const QJsonObject &p) {
 }
 
 inline bool staged(const QJsonObject &p) {
-  return p["stemMix"].toBool() && p["separator"].toString() == "umxhq" &&
+  return separatedParts(p) &&
          p["drumsAt"].toDouble(-1.) >= 0. && p["musicAt"].toDouble(-1.) >= 0. &&
          p["stemAffinity"].toDouble() >= .55 &&
          std::abs(p["drumsAt"].toDouble() - p["musicAt"].toDouble()) >= .30;
@@ -80,7 +85,7 @@ inline double merit(const QJsonObject &p) {
   const auto bars = [bpm](double seconds) { return std::clamp(seconds * bpm / 240., 0., 6.); };
   const double run = bars(p["lockedRun"].toDouble());
   const double heard = bars(p["lockedOverlap"].toDouble());
-  const bool separated = p["stemMix"].toBool() && p["separator"].toString() == "umxhq";
+  const bool separated = separatedParts(p);
   const double affinity = p["stemAffinity"].toDouble();
   const double gap = std::abs(p["drumsAt"].toDouble() - p["musicAt"].toDouble());
   const double spread = bpm > 0. ? bars(gap) : gap / 2.;
@@ -176,7 +181,7 @@ inline QString rejection(const QJsonObject &a, const QJsonObject &b, double posi
       b["bassError"].toDouble() > a["bassError"].toDouble(.07) + .10)
     return QStringLiteral("energy or dynamics");
   if (b.contains("sectionShift") &&
-      (!b["stemMix"].toBool() || b["separator"].toString() != "umxhq" ||
+      (!separatedParts(b) ||
        b["phraseFit"].toDouble() < .48 || b["phraseHarmony"].toDouble() < .40 ||
        b["phraseHarmony"].toDouble() + .14 < a["phraseHarmony"].toDouble(.5)))
     return QStringLiteral("weak phrase or harmonic match");

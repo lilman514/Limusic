@@ -21,6 +21,12 @@ void PlaybackRecoveryTest::mixRefinementRanking() {
   longer["sharedBeats"] = 14;
   longer["outgoingStart"] = 94.;
   QVERIFY(rejection(first, longer, 30.).isEmpty());
+  auto fission = longer;
+  fission["separator"] = "stem-fission-small";
+  QVERIFY(mixcomparison::staged(fission));
+  QCOMPARE(mixcomparison::merit(fission), mixcomparison::merit(longer));
+  fission["separator"] = "dsp";
+  QVERIFY(!mixcomparison::staged(fission));
   auto bridge = longer;
   bridge["mixMethod"] = "drum_bridge";
   bridge["mixBeats"] = 12;

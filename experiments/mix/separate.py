@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Local UMX-HQ transition helper. Only PCM goes through the pipes."""
+"""Local stem separation for Auto Mix. Only PCM goes through the pipes."""
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import sys
@@ -13,6 +14,12 @@ WEIGHTS = {
     "bass": "8d85a5bd3f996a8867fca0e8442e077e5a3f5ec747a6112742452a8f347b39c8",
     "other": "b52fbbf76479e752bd72e02304c602ac7802aa5bfbfb9cd12054b2695d5093ab",
 }
+FISSION = {
+    "encoder": "da2aaa09c546e89a4cb7329797e0dc8c7430befb42652e62fe184f6b71b3ceee",
+    "separator": "967e9642af28005e741453542be00846cccb0dbd58bff67c0164514f60ebcef3",
+}
+FISSION_PROVIDER = "stem-fission-small"
+PARTS = ("vocals", "drums", "bass")
 RATE = 48000
 TICK = .02
 
@@ -305,16 +312,65 @@ def choose_entry(voices, beds, timings, center, beat, decision):
     return chosen, decision
 
 
-def split(pcm, count, center, beat, timings):
+def fission_files():
+    directory = Path(__file__).resolve().parent / FISSION_PROVIDER
+    paths = {}
+    for name, digest in FISSION.items():
+        path = directory / f"stem-fission-v1-Small-{name}-{digest[:8]}.pt"
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise ValueError(f"Invalid Stem Fission {name}")
+        paths[name] = path
+    return paths
+
+
+def load_fission():
+    import torch
+    from stem_fission import MODELS, StemSeparator
+    from stem_fission.encoder import AudioEncoder
+    from stem_fission.separator import Separator
+
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False):
+        raise RuntimeError("Stem Fission requires a CUDA GPU with BF16 support")
+    if torch.cuda.mem_get_info()[0] < 4 * 1024**3:
+        raise RuntimeError("Insufficient free GPU memory")
+    paths = fission_files()
+    spec = MODELS["v1-Small"]
+
+    # Build directly from local files. The upstream convenience loader fetches missing files.
+    def load(cls, config, key):
+        state = torch.load(paths[key], weights_only=True, map_location="cpu", mmap=True)
+        with torch.device("meta"):
+            model = cls(config)
+        model.load_state_dict(state, strict=True, assign=True)
+        return model.eval().requires_grad_(False).to(device="cuda", dtype=torch.bfloat16)
+
+    names, = spec.separator_weights
+    encoder = load(AudioEncoder, spec.encoder, "encoder")
+    network = load(Separator, spec.separator, "separator")
+    return StemSeparator(encoder, {names: network}, PARTS, extend_edges=spec.extend_edges)
+
+
+def fission_parts(audio):
+    import torch
+    model = load_fission()
+    decks = []
+    for track in audio:
+        result = model.separate(track, RATE)
+        parts = torch.stack([result[name] for name in PARTS])
+        if parts.shape != (3, *track.shape) or parts.dtype != torch.float32 or not torch.isfinite(parts).all():
+            raise ValueError("Malformed Stem Fission output")
+        if parts.abs().max() > 4 or parts.square().sum() < 1e-8 * track.shape[-1]:
+            raise ValueError("Invalid Stem Fission levels")
+        decks.append(parts)
+    return torch.stack(decks)
+
+
+def umx_parts(audio):
+    import openunmix
     import torch
     from torchaudio.functional import resample
-    import openunmix
 
-    torch.set_num_threads(4)
-    # Subnormal values in quiet or isolated bands can stall CPU inference.
-    # Limit the floating-point mode change to this short-lived model process.
-    torch.set_flush_denormal(True)
-    torch.set_num_interop_threads(1)
     model = openunmix.umxhq(targets=list(WEIGHTS), pretrained=False, niter=0)
     model.softmask = True
     for key, path in verified_files().items():
@@ -323,14 +379,32 @@ def split(pcm, count, center, beat, timings):
             state.pop(training_key, None)
         model.target_models[key].load_state_dict(state, strict=True)
     model.eval()
+    decks = model(resample(audio, RATE, 44100))
+    return resample(decks[:, :3].contiguous(), 44100, RATE)[..., :audio.shape[-1]]
 
+
+def separate(audio):
+    if os.environ.get("LIMUSIC_STEM_PROVIDER") == FISSION_PROVIDER:
+        try:
+            return b"SFN", fission_parts(audio)
+        except Exception as error:
+            print(f"Stem Fission unavailable ({type(error).__name__}), trying UMX-HQ", file=sys.stderr)
+    return b"UMX", umx_parts(audio)
+
+
+def split(pcm, count, center, beat, timings):
+    import torch
+
+    torch.set_num_threads(4)
+    # Subnormal values in quiet or isolated bands can stall CPU inference.
+    # Limit the floating-point mode change to this short-lived model process.
+    torch.set_flush_denormal(True)
+    torch.set_num_interop_threads(1)
     with torch.inference_mode():
         size = len(pcm)//(count*8)
         audio = torch.frombuffer(pcm, dtype=torch.float32).reshape(size, count, 2).transpose(1, 2).contiguous()
-        decks = model(resample(audio, RATE, 44100))
-        # All four estimates contribute to the masks. The mixer uses the dry residual
-        # for the backing so the recombined signal stays sample-exact at the edges.
-        stems = resample(decks[:, :3].contiguous(), 44100, RATE)[..., :count]
+        # Return three estimates. The mixer computes the residual from the dry track.
+        provider, stems = separate(audio)
         if stems.shape != (size, 3, 2, count) or not torch.isfinite(stems).all():
             raise ValueError("Malformed stems")
         voices = [activity(frame_rms(stems[i, 0]), frame_rms(audio[i])) for i in range(size)]
@@ -351,9 +425,9 @@ def split(pcm, count, center, beat, timings):
             beds = [(frame_rms(audio[i]-stems[i, 0]), frame_rms(stems[i, 1]), frame_rms(stems[i, 2]))
                     for i in range(1, size)]
             selected, decision = choose_entry(voices, beds, timings, center, beat, decision)
-            header = struct.pack("<4siiII", b"UMX2", *decision, selected)
+            header = struct.pack("<4siiII", provider + b"2", *decision, selected)
         else:
-            header = struct.pack("<4siiI", b"UMX3" if history else b"UMX1", *decision)
+            header = struct.pack("<4siiI", provider + (b"3" if history else b"1"), *decision)
         sys.stdout.buffer.write(header)
         for deck in (stems[0], stems[selected+1]):
             for part in deck:
@@ -361,7 +435,9 @@ def split(pcm, count, center, beat, timings):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--verify"]:
+    if sys.argv[1:] == ["--verify-fission"]:
+        load_fission()
+    elif sys.argv[1:] == ["--verify"]:
         verified_files()
     else:
         frames = int(sys.argv[1])

@@ -3,6 +3,7 @@
 #include "dj_remix.h"
 #include "dj_stagger.h"
 #include "dj_tune.h"
+#include "dj_vocal_room.h"
 
 namespace limusic::layers {
 struct Harmony {
@@ -132,7 +133,9 @@ struct Mashup {
                     if (result.empty()) continue;
                     const auto verified=(!n && frames==size) ? probe.fits[2] : Harmony(bed,result,friction).fits[2];
                     if (!verified.safe() || (n && verified.merit()<probe.fits[2].merit()+.055)) continue;
-                    const double fit=.43*unit(verified.merit())+.29*line.density+
+                    const auto room=vocalRoom(result,bed);
+                    if (room.crowded()) continue;
+                    const double fit=.43*unit(verified.merit())+.29*line.density-.15*room.loss+
                         .28*unit((end-start)/(4*beat))-.025*std::abs(n)-(steps?.035:0.);
                     if (fit<=quality) continue;
                     stage=*choice;

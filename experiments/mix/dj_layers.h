@@ -123,7 +123,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
     structure::Faders faders;
     int compact = -1;
     const auto alternatives=staggered(left,right,kitA,kitB,first,second,a,b,pair,p,
-                                      std::max(guard,lock),bedEnd,center,beat,lock,cue,report,friction);
+                                      std::max(guard,lock),bedEnd,center,beat,lock,cue,report,friction,common);
     constexpr int standard = int(std::size(treatments));
     const auto phrases=phraseStages(alternatives,left,right,kitA,kitB,first,second,a,b,pair,p,
                                      std::max(guard,lock),bedEnd,center,beat,lock,cue,report,friction);

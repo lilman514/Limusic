@@ -69,7 +69,8 @@ inline bool separatePair(const Audio &a, const Audio &b, double center, double b
     const qint64 bytes = qint64(a.size() * sizeof(Stereo));
     const QStringList args{"-I", "-B", script, QString::number(a.size()), QString::number(center, 'f', 8),
                            QString::number(beat, 'f', 8), QString::fromStdString(report.lineTimings)};
-    const auto key = report.deepMix ? StemMemo::digest(a,b,options,args) : QByteArray{};
+    const auto provider = qEnvironmentVariable("LIMUSIC_STEM_PROVIDER");
+    const auto key = report.deepMix ? StemMemo::digest(a,b,options,args + QStringList{provider}) : QByteArray{};
     report.reusedStems = !key.isEmpty() && memo.key == key;
     QByteArray data;
     if (report.retime.drums>=0. && !report.reusedStems) return fail("timing window changed");
@@ -100,7 +101,9 @@ inline bool separatePair(const Audio &a, const Audio &b, double center, double b
         data = helper.readAllStandardOutput();
     }
     const int header = options.empty() ? 16 : 20;
-    if (data.size() != header + bytes*6 || !data.startsWith(history ? "UMX3" : options.empty() ? "UMX1" : "UMX2"))
+    const bool fission = data.startsWith("SFN") && provider == "stem-fission-small";
+    const auto mode = history ? '3' : options.empty() ? '1' : '2';
+    if (data.size() != header + bytes*6 || data.at(3) != mode || (!fission && !data.startsWith("UMX")))
         return fail("format");
     qint32 selected = 0;
     if (!options.empty()) std::memcpy(&selected, data.constData()+16, sizeof(selected));
@@ -124,6 +127,7 @@ inline bool separatePair(const Audio &a, const Audio &b, double center, double b
         if (power < 1.e-8 * a.size()) return fail("empty");
     }
     if (!key.isEmpty() && !report.reusedStems) memo = {key,data};
+    report.separator = fission ? "stem-fission-small" : "umxhq";
     report.selected = selected;
     report.stemMs = int(clock.elapsed());
     report.leadSwap = double(times[0])/rate;

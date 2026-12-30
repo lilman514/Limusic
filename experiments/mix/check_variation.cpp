@@ -12,6 +12,7 @@
 #include "dj_report.h"
 #include "check_melody.h"
 #include "check_locked_exchange.h"
+#include "check_stem_schedule.h"
 #include "check_unlocked_exchange.h"
 #include "check_remix_sections.h"
 #include "check_vocal_exit.h"
@@ -19,7 +20,6 @@
 #include <QFile>
 #include <cstdio>
 #include <cstdlib>
-
 namespace {
 using namespace limusic;
 using namespace limusic::layers;
@@ -457,8 +457,8 @@ int main(int argc,char **argv) {
         sections::detect(edge,false);
         require(edge.phrases.empty(),"conflicting pulse overrode strong tempo");
     }
-    unclockedBridge();
-    checkMelody(require);
+    unclockedBridge(); checkMelody(require);
+    checkStemSchedule(require);
     for (int n:{-2,0,1}) require(checkMashup(true,n) && checkMashup(false,n),"vocal mashup");
     require(checkTune() && checkTrade() && checkInterlude() && checkLoop(),"pitch, tempo and alternating parts");
     require(checkWaveform() && checkPhrase() && checkBridgeFallback(),"stereo stem and phrase entry timing");

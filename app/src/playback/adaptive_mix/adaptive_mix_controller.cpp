@@ -18,6 +18,7 @@
  */
 // Modified for Limusic, 2026-12-29.
 #include "adaptive_mix_controller.h"
+#include "mix_comparison.h"
 #include "adaptive_mix_diagram.h"
 #include "../../lyrics/dj_wordplay.h"
 #include <QDebug>
@@ -310,7 +311,7 @@ void AdaptiveMixController::receive(const QJsonObject &object, const QByteArray 
   m_bpm = object.value("targetBpm").toDouble();
   const bool stemMix = object.value("stemMix").toBool();
   const QString separator = object.value("separator").toString();
-  const bool aiMix = !m_mixMethod.isEmpty() && stemMix && separator == QStringLiteral("umxhq");
+  const bool aiMix = !m_mixMethod.isEmpty() && mixcomparison::separatedParts(object);
   QString selection;
   if (!m_mixMethod.isEmpty()) {
     selection = QStringLiteral("| mixMethod %1 | mixRevision %2 | mixCandidates %3 | mixScore %4 | stemMix %5 | separator %6")

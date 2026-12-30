@@ -179,7 +179,8 @@ double clubCost(const Blend &plan, const Edge &a, const Edge &b, double cue, dou
 
 static Blend preferred(const Edge &a, const Edge &b, double totalA, double totalB, double seconds,
                        const std::string &style, int intensity) {
-    bool gentle = style == "natural", club = style == "dj";
+    const bool blendOnly = style == "energy";
+    const bool gentle = style == "natural", club = style == "dj" || blendOnly;
     double push = std::clamp(intensity, 0, 100) * 0.01;
     seconds = std::clamp(seconds, 1., 12.);
     double end = std::min(totalA, a.last + 0.16);
@@ -191,7 +192,7 @@ static Blend preferred(const Edge &a, const Edge &b, double totalA, double total
     const double pickup = club ? outro::pickup(b, cue, 16., a.rms) : -1.;
     // Let a gentle intro build under the outgoing song instead of waiting out a fading outro.
     const double approach = std::max(.5 * runway, pickup + .65);
-    const bool aligned = a.period > 0 && b.period > 0 && std::min(a.certainty, b.certainty) >= .78 &&
+    const bool aligned = !blendOnly && a.period > 0 && b.period > 0 && std::min(a.certainty, b.certainty) >= .78 &&
                          std::abs(std::log(a.period / b.period)) < .053 + .03 * push;
     const auto closing = club ? outro::level(a, end - 5, 5) : outro::Level{};
     const bool strongFinish = closing.rms > .55 && (closing.hits > .35 || closing.bass > .34);
@@ -208,7 +209,7 @@ static Blend preferred(const Edge &a, const Edge &b, double totalA, double total
     if (layer) {
         const auto lock = limusic::pickup::align(a, b, end, cue, exchange, approach, leadEnd, push);
         const auto plan = limusic::pickup::crossover(a, b, lock, cue, early, push, shape);
-        if (plan.beats) return plan;
+        if (!blendOnly && plan.beats) return plan;
         fallback.layerIntro = true;
         fallback.start = double(samples(exchange - approach)) / rate;
         fallback.duration = double(samples(std::min(end, exchange + .5 * runway)) - samples(fallback.start)) / rate;
@@ -251,6 +252,7 @@ static Blend preferred(const Edge &a, const Edge &b, double totalA, double total
         fallback.style = "energy blend";
         fallback.width = std::min(.72, fallback.width);
     } else if (calm) fallback.style = "equal-power crossfade";
+    if (blendOnly) return fallback;
     double quality = std::min(a.certainty, b.certainty);
     if (!a.period || !b.period || quality < (gentle ? 0.76 : 0.61)) return fallback;
     double leftStep = a.period, rightStep = b.period;

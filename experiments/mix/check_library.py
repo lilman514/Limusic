@@ -19,10 +19,12 @@ def duration(probe, song):
         return 0.
 
 
-def test_pair(proc, songs, lengths, i, j):
+def test_pair(proc, songs, lengths, i, j, early=False):
     req = {"outgoingUrl": songs[i].as_uri(), "incomingUrl": songs[j].as_uri(),
            "outgoingDuration": lengths[i], "incomingDuration": lengths[j],
            "style": "dj", "fadeSeconds": 6, "intensity": 50, "measureTiming": True}
+    if early:
+        req.update(refinePass=0, compareEarlyBlend=True)
     proc.stdin.write(json.dumps(req).encode() + b"\n")
     proc.stdin.flush()
     result = json.loads(proc.stdout.readline())
@@ -43,6 +45,7 @@ def test_pair(proc, songs, lengths, i, j):
             "bpm": round(result["inputBpm"], 1), "next": round(result["nextBpm"], 1),
             "drop": round(result.get("dropLead", 0), 2), "pickup": result.get("pickup", -1),
             "postDb": round(result.get("postDb", 0), 1),
+            "longestOverlap": result.get("longestOverlap"), "overlapSeconds": result.get("overlapSeconds"),
             "eligible": result.get("earlyBeatmatch", False),
             "exchange": round(lead - result.get("exchange", result["duration"] / 2), 2),
             "leadEnd": round(result.get("leadEnd", 0), 2),
@@ -57,7 +60,10 @@ def main():
     parser.add_argument("--offset", type=int, default=1)
     parser.add_argument("--order", type=Path, help="Auto Mix test output with anonymous library indices")
     parser.add_argument("--strict", action="store_true", help="Validate a verified subset from a live DJ test")
+    parser.add_argument("--early-blend", action="store_true", help="Request the unclocked Early Blend reference")
     args = parser.parse_args()
+    if args.early_blend and args.strict:
+        parser.error("A clock-free reference cannot validate a beatmatched queue")
     worker = args.worker.resolve()
     songs = sorted(f for f in args.folder.resolve().iterdir() if not f.is_symlink() and f.is_file() and
                    f.suffix.lower() in {".audio", ".wav", ".flac", ".m4a", ".mp3", ".opus", ".ogg"})
@@ -74,7 +80,7 @@ def main():
     with subprocess.Popen([str(worker)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, cwd=worker.parent) as proc:
         try:
-            rows = [test_pair(proc, songs, lengths, i, valid[(k+args.offset) % len(valid)])
+            rows = [test_pair(proc, songs, lengths, i, valid[(k+args.offset) % len(valid)], args.early_blend)
                     for k, i in enumerate(valid) if not args.order or k < len(valid) - 1]
         finally:
             proc.stdin.close()

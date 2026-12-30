@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
-#include "dj_exchange.h"
+#include "dj_stem_schedule.h"
+#include <optional>
 #include <string_view>
 
 namespace limusic::layers {
@@ -16,7 +17,7 @@ template<class Friction>
 std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA, const Audio &kitB,
                             const Parts &left, const Parts &right, const Edge &x, const Edge &y,
                             const PairFit &pair, const Blend &p, double begin, double end, double center,
-                            double beat, double lock, int cue, const Overlap &report, Friction friction) {
+                            double beat, double lock, int cue, const Overlap &report, Friction friction, double common=0.) {
     std::vector<Stagger> choices;
     if (!report.deepMix || !pair.canIsolate || pair.aligned>=.85 || pair.delayed ||
         pair.clash>.62 || pair.rhythm<=.30 || p.beats<8) return choices;
@@ -36,38 +37,56 @@ std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA
     if (sparse && (kitFit<.84 || !report.phraseFlags || std::min(x.certainty,y.certainty)<.68)) return choices;
 
     const int round=std::max(0,report.refinementRound);
+    constexpr int reach=schedule::Profile::reach;
+    const schedule::Profile profile({a,kitA,left},{b,kitB,right},std::clamp(pivot,0,reach),
+                                    std::clamp(int(p.beats)-pivot,0,reach),at);
+    std::array<std::optional<Timbre>,reach+1> pickups, releases;
     for (int length : {4,8,12,16,20,24,28,32}) {
         if (length>p.beats || (sparse && length>8)) break;
         Treatment method{Method::Exchange,"stem_exchange",double(length)};
         Sustain span;
         if (!span.plan(method,pair,x,y,p,begin,end,center,beat,lock,cue,report.phraseFlags,friction)) continue;
         int before=0, after=0;
-        for (int n=1;n<=12;++n) {
+        for (int n=1;n<=reach;++n) {
             if (pivot-n>=0 && at(-n)>=span.start+.55*beat) before=n;
             if (pivot+n<=p.beats && at(n)<=span.finish-.55*beat) after=n;
         }
         if (!before || !after) continue;
-        // Cycle the pre- and post-handoff windows independently. The first
-        // audition holds both parts for as long as this phrase supports.
         const int lead=before-round%before;
-        const int tail=after-(round/before+round)%after;
-        const double start=at(-lead), finish=at(tail);
-        const Timbre pickup(b,kitB,right,start,center), release(a,kitA,left,center,finish);
+        const int tail=after-(round/before+round%after)%after;
         for (bool kitFirst : {true,false}) {
             if (p.dropAt>0. && !kitFirst) continue;
-            const double incoming=kitFirst ? pickup.kit/in.kit : pickup.bed/in.bed;
-            const double held=kitFirst ? release.bed/out.bed : release.kit/out.kit;
-            if (std::min(incoming,held)<(sparse ? .68 : .48) || std::max(incoming,held)>2.1) continue;
-            if ((kitFirst ? pickup.match(out) : release.match(in)) < (sparse ? .76 : .56)) continue;
-            Exchange swap;
-            swap.affinity=affinity;
-            swap.drums=kitFirst ? start : finish;
-            swap.music=kitFirst ? finish : start;
-            // Leave room for the new featured part while preserving a quieter
-            // supporting layer when both tracks share the same chord.
-            swap.kitSupport=std::clamp(.51-.15*std::min(incoming,held),.24,.46);
-            swap.musicSupport=.06+.25*span.color;
-            choices.push_back({method,swap,span});
+            std::optional<Exchange> best;
+            double loss=0.;
+            // Try the rotating phrase first. Keep it on ties and for weak evidence.
+            for (int i=0;i<before;++i) {
+                const int early=1+(lead+i-1)%before;
+                if (!pickups[early]) pickups[early].emplace(b,kitB,right,at(-early),center);
+                const auto &pickup=*pickups[early];
+                const double incoming=kitFirst ? pickup.kit/in.kit : pickup.bed/in.bed;
+                for (int j=0;j<after;++j) {
+                    const int late=1+(tail+j-1)%after;
+                    if (!releases[late]) releases[late].emplace(a,kitA,left,center,at(late));
+                    const auto &release=*releases[late];
+                    const double held=kitFirst ? release.bed/out.bed : release.kit/out.kit;
+                    if (std::min(incoming,held)<(sparse ? .68 : .48) || std::max(incoming,held)>2.1) continue;
+                    if ((kitFirst ? pickup.match(out) : release.match(in)) < (sparse ? .76 : .56)) continue;
+                    Exchange swap;
+                    swap.affinity=affinity;
+                    swap.drums=kitFirst ? at(-early) : at(late);
+                    swap.music=kitFirst ? at(late) : at(-early);
+                    swap.kitSupport=std::clamp(.51-.15*std::min(incoming,held),.24,.46);
+                    swap.musicSupport=.06+.25*span.color;
+                    const double move=std::abs(early-lead)+std::abs(late-tail);
+                    const double penalty=move>0. ? .012+.003*move : 0.;
+                    const double score=profile.cost(swap,span,center,beat,common)+penalty;
+                    if (!best || score<loss) {
+                        best=swap;
+                        loss=score;
+                    }
+                }
+            }
+            if (best) choices.push_back({method,*best,span});
         }
     }
     // Audition a short, intermediate and long version of each order. Keep
