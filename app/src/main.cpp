@@ -74,6 +74,7 @@
 #include "startup_settings.h"
 #ifdef Q_OS_WIN
 #include "update/windows_updates.h"
+#include "update/windows_artwork.h"
 #else
 #include "update/bootstrapper_client.h"
 #endif
@@ -469,6 +470,7 @@ int main(int argc, char *argv[]) {
     windowState.setWindow(window);
     Limusic::installVideoResizePacing(window, &musicVideo);
 #ifdef Q_OS_WIN
+    if (updates.available()) Limusic::Shortcuts::TaskbarArtwork::attach(window);
     systemMedia.start(window->winId());
 #else
     if (!systemMedia.attached()) {
