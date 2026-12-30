@@ -13,6 +13,7 @@ The launcher contains the player and checks GitHub for updates each time you ope
 ![Auto Mix queue showing a stem exchange](docs/screenshots/auto-mix.png)
 
 - Turn on **Auto Mix** in the queue to plan transitions while music plays. The sparkle in the player shows its status.
+- [See how Auto Mix chooses a handoff](docs/AUTO-MIX.md), including how it checks the bass after an extended remix.
 - Keep your playlist in order, or choose **Reorder** to arrange upcoming songs for smoother transitions. Start an Auto Mix session from a song or a playlist to find more music as you listen.
 - Open the mix visualizer to see the current track in blue and the next in red. Hide it without changing playback. Rate a transition after you hear it.
 - Give a stem exchange or loop remix one or two stars overall to skip that family of mixes for those two songs in that order. Ratings stay on this device.

@@ -147,9 +147,71 @@ inline double quality(const QJsonArray &row) {
   // Prefer a verified two-bar kick pattern, with extra room for a
   // percussion lead-in. An early exit still outweighs the bonus.
   const double groove = row.size() >= 9 && row.at(8).toBool() ? (row.at(3).toInt() >= 12 ? .26 : .18) : 0.;
-  // Give a comparable kick and first dry bar priority over a small lead in exit time.
+  // Prefer sustained bass after the handoff over a small lead in exit time.
   const double energy = row.size() == 10 ? .95 * (row.at(9).toDouble() - .5) : 0.;
   return timing + drums + groove + energy + (row.at(4).toBool() ? .2 : 0.);
+}
+
+// Preserve the opening pair. Compare complete running orders without the
+// short horizon used to choose the next song during playback.
+inline void reviewSet(Result &path, const QueueHints &hints, const QJsonArray &pairs) {
+  const int size = int(path.order.size());
+  if (size < 4) return;
+  struct Link { bool eligible = false; double fit = -1.; };
+  std::vector<std::vector<Link>> links(size, std::vector<Link>(size));
+  for (const auto &item : pairs) {
+    const auto row = item.toArray();
+    links[row.at(0).toInt()][row.at(1).toInt()] = {true, row.size() == 10 ? row.at(9).toDouble() : -1.};
+  }
+  struct Score {
+    int matches = 0, measured = 0, weak = 0;
+    double fit = 0., weakest = 1., quality = 0.;
+  };
+  const auto assess = [&] {
+    Score s;
+    for (int k = 1; k < size; ++k) {
+      const int a = path.order.at(k-1), b = path.order.at(k);
+      const auto [eligible, value] = links[a][b];
+      if (!eligible) continue;
+      ++s.matches;
+      s.quality += hints.quality[a][b];
+      if (value < 0.) continue;
+      ++s.measured;
+      s.weak += value < .5;
+      s.fit += value;
+      s.weakest = std::min(s.weakest, value);
+    }
+    return s;
+  };
+  auto current = assess();
+  if (!current.measured) return;
+  // At most 50 upcoming songs. A bounded search only reads cached links.
+  for (int pass = 0; pass < 8; ++pass) {
+    int left = -1, right = -1;
+    auto best = current;
+    for (int i = 2; i < size; ++i) {
+      if (hints.fixed[i]) continue;
+      for (int j = 2; j < size; ++j) {
+        if (i == j || std::any_of(hints.fixed.begin() + std::min(i, j), hints.fixed.begin() + std::max(i, j) + 1,
+                                  [](bool fixed) { return fixed; })) continue;
+        path.order.move(i, j);
+        const auto candidate = assess();
+        path.order.move(j, i);
+        if (candidate.matches < current.matches || candidate.measured < current.measured ||
+            candidate.weak > current.weak || candidate.weakest < current.weakest || candidate.quality < current.quality ||
+            candidate.fit/candidate.measured < current.fit/current.measured + .001) continue;
+        if (std::tie(candidate.matches, candidate.quality, candidate.fit) <=
+            std::tie(best.matches, best.quality, best.fit)) continue;
+        best = candidate;
+        left = i;
+        right = j;
+      }
+    }
+    if (left < 0) break;
+    path.order.move(left, right);
+    path.matches = best.matches;
+    current = best;
+  }
 }
 
 // The current song occupies slot zero. Keep every playlist occurrence,
@@ -174,6 +236,7 @@ inline Result reorder(const QStringList &ids, const QJsonArray &pairs, const QJs
     eligible.append(row);
   }
   auto path = select(size, eligible, size, 0, &hints);
+  reviewSet(path, hints, eligible);
   path.order.removeFirst();
   for (int &index : path.order) --index;
   return path;

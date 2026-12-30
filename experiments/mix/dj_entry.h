@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 #include "dj_house.h"
+#include "dj_landing.h"
 
 namespace limusic::entry {
 struct Support {
@@ -63,10 +64,13 @@ inline std::vector<int> offsets(const Edge &a, const Edge &b, const Blend &p,
         const auto prior = support(b, t-2*bar, b.period);
         const double onset = std::max(0., x.drum-.65*before.drum-.35*prior.drum);
         const double sustain = .5*(x.drum+y.drum);
+        auto option=p;
+        option.cue+=double(shift)/rate;
+        const auto landing=drop::landing(a,b,option,option.cue+option.duration);
         const double score = .24*std::min(1.,level*b.rms/reference)
                            + .18*std::min(1.,low*b.rms/bass) + .21*grid + .37*sustain
                            + .44*onset
-                           - .007*n;
+                           - .007*n - .55*landing.risk();
         candidates.push_back({shift, score});
     }
 

@@ -82,8 +82,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
     const double beat = 60. / p.bpm;
     const double planned = p.swap ? p.bassSwap : p.duration * p.center;
     const double lock = double(prefix) / rate;
-    const double guard = .1;
-    const double bedEnd = p.duration - guard;
+    const double guard = .1, bedEnd = p.duration - guard;
     const double explore=report.fineTune ? std::fmod(.618033988749895*report.refinementRound,1.) : .5;
     std::vector<float> leadA, leadB;
     double center = ai && p.swap && !p.dropAt
@@ -138,9 +137,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
     trade.plan(phrases,left,right,kitA,kitB,first,second,pair,p,shape,center,beat);
     Interlude interlude;
     interlude.plan(left,right,kitA,kitB,first,second,pair,p,center,beat,lock,report,fit);
-    const int turn=solo+!mash.isolated.empty();
-    const int intro=turn+(trade.quality>0);
-    const int count=intro+(interlude.beats>0);
+    const int turn=solo+!mash.isolated.empty(), intro=turn+(trade.quality>0), count=intro+(interlude.beats>0);
     const Stagger *winningStage=nullptr;
     Treatment winning = treatments[0], base = winning;
     int parent = -1;
@@ -274,7 +271,6 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
                     {highB*kit,b*bed,bassB*low,leadSwap < 0 ? b*bed : vocalB*voice},
                     amount*ease(1.-std::abs(t-center)/std::max(beat,leadSwap-center+beat))};
         };
-
         double timingGain=0.;
         if (ai && method.method==Method::Exchange && !method.melody() &&
             report.retime.matches(exchange.drums,exchange.music)) {
@@ -284,6 +280,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
             exchange=swap;
         }
         Channel al, ar, bl, br;
+        DoubleHitMeter hits(method,ai,int(left.size()));
         for (auto channel : {&al,&ar,&bl,&br}) channel->highPassBacking = method.sustained();
         Shelf xl, xr, yl, yr;
         const bool sweep = method.method == Method::Sweep;
@@ -313,6 +310,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
                                  float(ar.stems(left[i].right, kitA[i].right, v.right, x.right, ga))};
                     drumsB[i] = {float(bl.stems(right[i].left, kitB[i].left, w.left, y.left, gb)),
                                  float(br.stems(right[i].right, kitB[i].right, w.right, y.right, gb))};
+                    if (hits.samples(i)) hits.capture(i,kitA[i],kitB[i],ga.rhythm,gb.rhythm,al,ar,bl,br);
                     if (borrowed)
                         interlude.replace(i,drumsB[i],kitB[i],bl.drumBass,br.drumBass,gb.rhythm);
                     if (returning && !(i%Trade::stride))
@@ -385,6 +383,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
                 const double gain = peak > knee ? (knee + (1.-knee)*std::tanh((peak-knee)/std::max(1.e-10,1.-knee)))/peak : 1.;
                 const double a2 = (l1*l1+r1*r1)*gain*gain, b2 = (l2*l2+r2*r2)*gain*gain;
                 meter.record(diagram,columns,i,a2,b2);
+                if (hits.samples(i)) hits.measure(i,ag*gain,bg*gain,.5*(a2+b2));
                 remix.measure(i,a2,b2);
                 if (returning) trade.measure(i,ag*gain,bg*gain,.5*(a2+b2));
                 if (hybrid) mash.measure(i,(mash.outgoing ? ag : bg)*gain);
@@ -433,6 +432,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
             else if (method.method==Method::Exchange && !variant && !stage)
                 remix.compare(trial,shortMix,output,exchanges.at(int(method.beats)/4));
             if (report.avoidStemExchange && std::string_view(method.name)=="stem_exchange") trial.veto="listener rating";
+            if (!trial.veto) trial.score+=hits.penalty(p,center,beat,sustain.start,sustain.finish);
             double credit = sustain.preference(trial,shortMix,beat,together.through*.1,exchange.affinity);
             if (method.method==Method::Bridge && credit>=0)
                 credit=std::max(0.,credit-.35); // Require a clear advantage over the compact mix.

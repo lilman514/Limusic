@@ -324,10 +324,11 @@ QJsonObject scanBatch(const QJsonObject &req) {
                                     handoffLeft(plan, a.tailSeconds) + a.earlier,
                                     a.tailSeconds - plan.start + a.earlier};
                     const double score = drums::similarity(a.tail, b.head, plan);
-                    if (score >= 0) {
-                        link.append(score);
+                    const bool energy = req.value("energyFit").toBool();
+                    if (score >= 0 || energy) {
+                        link.append(score >= 0 ? score : .5);
                         const bool groove = plan.houseGroove || plan.dropAt>0.;
-                        if (req.value("energyFit").toBool()) {
+                        if (energy) {
                             link.append(groove);
                             link.append(drop::continuity(a.tail,b.head,plan));
                         } else if (groove && req.value("houseGrooves").toBool()) link.append(true);
@@ -385,7 +386,7 @@ QJsonObject prepare(const QJsonObject &req, Audio &result) {
     if (p.swap && overlap.exchange > 0.) p.bassSwap = overlap.exchange;
     if (overlap.selected > 0)
         p.cue += double(overlap.entryOffsets.at(overlap.selected-1)) / rate;
-    double resume = std::round(p.cue * rate) + double(result.size());
+    const double resume = drop::resumeFrame(p,int(result.size()));
     QJsonObject reply{{"bytes", int(result.size() * sizeof(Stereo))},
                       {"rate", rate}, {"incomingRate", rate},
                       {"duration", double(result.size()) / rate}, {"outgoingStart", p.start + offset},
@@ -412,7 +413,12 @@ QJsonObject prepare(const QJsonObject &req, Audio &result) {
             reply["refinePass"] = pass;
             audition::describe(reply,search,overlap);
             if (p.shiftedBars) reply["shiftedBars"] = true;
-            if (p.bpm > 0. && p.beats >= 8) reply["energyFit"] = drop::continuity(x,y,p);
+            if (p.bpm > 0. && p.beats >= 8) {
+                const auto check=drop::landing(x,y,p,resume/rate);
+                reply["energyFit"]=check.fit;
+                reply["landingBars"]=check.bars;
+                if (check.sustain>=0.) reply["landingHold"]=check.sustain;
+            }
         }
         reply["overlapSeconds"] = overlap.total;
         reply["longestOverlap"] = overlap.longest;

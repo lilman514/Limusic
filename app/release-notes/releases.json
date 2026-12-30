@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.1.5",
+    "date": "2026-12-29",
+    "title": "Auto Mix follow-through",
+    "sections": [
+      {
+        "title": "Auto Mix",
+        "items": [
+          "Auto Mix compares the bass and overall energy for several bars after the handoff when choosing between entry points.",
+          "Reorder compares several running orders to look for stronger transitions later in the playlist.",
+          "For extended remixes, the check starts where the next song actually takes over. A short drum fill can still lead into a strong section."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.4",
     "date": "2026-12-29",
     "title": "Animated mini cover",

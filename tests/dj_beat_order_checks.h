@@ -111,6 +111,20 @@ void PlaybackRecoveryTest::djBeatOrder() {
   QCOMPARE(djbeat::reorder(songs, {soft, strong}, {}, all).order, QList<int>({1, 0}));
   QCOMPARE(djbeat::reorder(songs, {early(0, 2)}, {}, {0, 2}).order, QList<int>({0, 1}));
   QCOMPARE(djbeat::reorder(songs, {early(0, 2, 2), pair(0, 1)}, {}, all).matches, 0);
+  // A slightly softer second handoff avoids a much weaker final one.
+  const auto withEnergy = [](int from, int to, double fit) {
+    return QJsonArray{from, to, 160., 12, true, 10., 14., .7, false, fit};
+  };
+  const QStringList four{"playing", "A", "B", "C"};
+  QJsonArray scored{withEnergy(0, 1, .9), withEnergy(1, 2, .94), withEnergy(2, 3, .35),
+                    withEnergy(1, 3, .52), withEnergy(3, 2, .79)};
+  const auto reviewed = djbeat::reorder(four, scored, {}, {0, 1, 2, 3});
+  QCOMPARE(reviewed.order, QList<int>({0, 2, 1}));
+  QCOMPARE(reviewed.matches, 3);
+  scored.removeLast();
+  QCOMPARE(djbeat::reorder(four, scored, {}, {0, 1, 2, 3}).order, QList<int>({0, 1, 2}));
+  scored.append(early(3, 2));
+  QCOMPARE(djbeat::reorder(four, scored, {}, {0, 1, 2, 3}).order, QList<int>({0, 1, 2}));
   QStringList many{"currently playing"};
   QJsonArray rows{0}, links;
   for (int i = 1; i <= 50; ++i) {

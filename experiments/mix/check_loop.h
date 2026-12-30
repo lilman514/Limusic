@@ -3,6 +3,7 @@
 #include "dj_fit.h"
 #include "dj_loop.h"
 #include "check_structure.h"
+#include "check_landing.h"
 
 inline bool checkDonors() {
     using namespace limusic;
@@ -76,7 +77,7 @@ inline bool checkDonors() {
 }
 
 inline bool checkLoop() {
-    if (!checkDonors() || !checkStructure()) return false;
+    if (!checkDonors() || !checkStructure() || !checkLanding()) return false;
     using namespace limusic;
     namespace loop=limusic::layers::loop;
     const auto same=[](Stereo a,Stereo b) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
-#include "dj_methods.h"
+#include "dj_balance.h"
 
 namespace limusic::layers {
 // Measure the rendered sum. A pair of strong decks can still cancel at
@@ -37,6 +37,82 @@ inline int kitAttack(const Audio &kit, double at) {
     }
     return onset;
 }
+
+// Only the vocal arrangements deliberately sustain two native kits. Other
+// exchanges hand off a kit, borrow a pattern, or alternate a call and reply.
+struct DoubleHitMeter {
+    static constexpr int stride=8, hop=rate/200;
+    struct Bin { double kit[2]{}, mix=0; };
+    std::vector<std::array<float,2>> stems;
+    std::vector<Bin> bins;
+
+    DoubleHitMeter(Treatment m, bool ai, int frames) {
+        if (!ai || m.method!=Method::Exchange || m.arrangement!=Arrangement::Vocal) return;
+        stems.resize((frames+stride-1)/stride);
+        bins.resize((frames+hop-1)/hop);
+    }
+    bool samples(int i) const { return !bins.empty() && i%stride==0; }
+    void capture(int i, Stereo a, Stereo b, double x, double y,
+                 const Channel &al, const Channel &ar, const Channel &bl, const Channel &br) {
+        // The sub follows its own fader. Count only the shared upper kit.
+        const auto upper=[](Stereo d,double g,const Channel &l,const Channel &r) {
+            if (g<.22) return 0.f;
+            return float(g*g*power({float(d.left-l.drumBass),float(d.right-r.drumBass)}));
+        };
+        stems[i/stride]={upper(a,x,al,ar),upper(b,y,bl,br)};
+    }
+    void measure(int i, double a, double b, double total) {
+        auto &bin=bins[i/hop];
+        const auto &v=stems[i/stride];
+        bin.kit[0]+=v[0]*a*a;
+        bin.kit[1]+=v[1]*b*b;
+        bin.mix+=total;
+    }
+
+    // Require one unambiguous attack in each kit, near the expected pulse.
+    int split(int at, int reach) const {
+        if (at<reach+2 || at+reach+1>=int(bins.size())) return 0;
+        int hit[2]{};
+        double rise[2]{};
+        for (int d=0;d<2;++d) {
+            double runner=0.;
+            for (int k=at-reach;k<=at+reach;++k) {
+                const double pre=bins[k-2].kit[d]+bins[k-1].kit[d];
+                const double post=bins[k].kit[d]+bins[k+1].kit[d];
+                if (post<.06*(bins[k].mix+bins[k+1].mix) || post<3.*pre) continue;
+                const double strength=(std::sqrt(post)-std::sqrt(pre))*std::sqrt(.5*stride/hop);
+                if (strength>rise[d]) {
+                    if (k-hit[d]>2) runner=rise[d];
+                    rise[d]=strength;
+                    hit[d]=k;
+                } else if (k-hit[d]>2) runner=std::max(runner,strength);
+            }
+            if (rise[d]<.030 || runner>.60*rise[d]) return 0;
+        }
+        if (std::min(rise[0],rise[1])<.32*std::max(rise[0],rise[1]) ||
+            std::min(std::abs(hit[0]-at),std::abs(hit[1]-at))>2) return 0;
+        const int lag=hit[1]-hit[0];
+        return std::abs(lag)>=6 && std::abs(lag)<=reach ? lag : 0;
+    }
+
+    double penalty(const Blend &p,double center,double beat,double start,double finish) const {
+        if (bins.empty() || p.beats<4 || !(beat>0. && p.duration>0.)) return 0.;
+        const double pivot=tempo::fraction(p,center)*p.beats;
+        const int reach=std::min(9,int(.125*beat*rate/hop));
+        int run=0, longest=0, previous=0;
+        for (int n=-p.beats;n<=p.beats;++n) {
+            if (p.tempoRamp && (pivot+n<0 || pivot+n>p.beats)) continue;
+            const double t=p.tempoRamp ? tempo::beatTime(p,pivot+n) : center+n*beat;
+            if (t<start+.06 || t>finish-.06) continue;
+            const int lag=split(int(std::lround(t*rate/hop)),reach);
+            run=!lag ? 0 : lag*previous>0 ? run+1 : 1;
+            previous=lag;
+            longest=std::max(longest,run);
+        }
+        // A single flam, fill or syncopated accent cannot demote a remix.
+        return longest<4 ? 0. : std::min(.18,.06+.03*(longest-4));
+    }
+};
 
 inline const char *exchangeCheck(const MixTrial &trial, const MixTrial &ref, double beat, double through) {
     // Meter bins are 100 ms. A brief swap needs a cleaner sum than the compact mix.

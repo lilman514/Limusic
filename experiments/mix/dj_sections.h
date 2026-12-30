@@ -85,7 +85,8 @@ void candidates(const Edge &a,const Edge &b,const Blend &fallback,double length,
             auto test=q;
             const auto risk=shape(test,a,b,cue,q.center);
             if (risk.voice>.22 || risk.pitch>.31 || risk.energy>.8) continue;
-            const double score=match+.38*std::min(1.,hold)+.24*onset+.2*(fitA+fitB)
+            const auto check=drop::landing(a,b,q,q.cue+q.duration);
+            const double score=match+.38*std::min(1.,hold)+.24*onset+.2*(fitA+fitB)-.45*check.risk()
                 -.04*std::abs(x-desired)-.003*y-3.*gap-.5*risk.pitch-.4*risk.voice;
             q.dropFloor=hold;
             visit(q,da,db,ref,lastVoice,score);

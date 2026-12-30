@@ -174,6 +174,20 @@ inline bool steady(const Edge &b,const Grid &g,int beats) {
     return true;
 }
 
+// Audition complete phrase lengths before separating the stems. A longer
+// loop can hide a breakdown until the exact moment the backing disappears.
+inline int supportedLength(const Edge &a,const Edge &b,const Grid &g,int bars,int available) {
+    for (int n=sectionLength(g,bars,available);n>=16;n/=2) {
+        const int size=frame(g.at(n)+.32);
+        if (size<=frame(g.p.duration+.25) || !steady(b,g,n)) continue;
+        const double resume=double(drop::resumeFrame(g.p,size))/rate;
+        const auto check=drop::landing(a,b,g.p,resume);
+        if (check.sustain>=0. && check.sustain<.50) continue;
+        if (resume+8*g.p.rightSpan/g.p.beats<=b.slices.size()/8.) return n;
+    }
+    return 0;
+}
+
 template<class Friction,class Fit>
 Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,const Edge &y,
              const Blend &p,int cue,double center,Overlap &o,Friction friction,Fit fit) {
@@ -186,7 +200,7 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
         std::abs(g.at(0)-center)>.006 || g.pivot>=p.beats)
         throw std::runtime_error("No reliable instrumental loop grid");
     const int original=int(a.size()), next=cue+frame(p.rightSpan), old=frame(p.start)+frame(p.leftSpan);
-    const int beats=sectionLength(g,o.loopBars,original+int(dst.size())-next-rate/2);
+    const int beats=supportedLength(x,y,g,o.loopBars,original+int(dst.size())-next-rate/2);
     if (!beats || next<0 || old<0) throw std::runtime_error("No runway for a full loop");
     const double finish=g.at(beats);
     const int size=frame(finish+.32), begin=frame(g.at(0)), stop=frame(finish);
@@ -194,7 +208,6 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
     if (tail) a.insert(a.end(),src.begin()+old,src.begin()+old+tail);
     a.resize(size);
     b.insert(b.end(),dst.begin()+next,dst.begin()+next+size-original);
-    if (!steady(y,g,beats)) throw std::runtime_error("Incoming pulse fades during loop");
     const int maxCycle=beats<4*o.loopBars ? std::max(4,beats/2) : beats;
     const auto base=donor(x,g,maxCycle,beats,30*rate-original-tail);
     if (!base.beats) throw std::runtime_error("No stable instrumental phrase");

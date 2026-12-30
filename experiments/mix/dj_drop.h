@@ -2,7 +2,7 @@
 #pragma once
 #include "dj_house.h"
 #include "dj_drums.h"
-#include "dj_tempo.h"
+#include "dj_landing.h"
 #include <stdexcept>
 
 namespace limusic::drop {
@@ -29,22 +29,6 @@ inline void extend(Edge &edge, const Audio &data, int window) {
     } catch (const std::runtime_error &) {
         // Silence after the opening does not invalidate the opening.
     }
-}
-
-struct Energy {
-    double level = 0, low = 0;
-};
-
-inline Energy power(const Edge &e, double start, double span) {
-    Energy s;
-    int n = 0;
-    for (double t=start+.0625; t<start+span; t+=.125) {
-        const auto &v = e.at(t);
-        s.level += v.energy*v.energy;
-        s.low += v.bass*v.bass;
-        ++n;
-    }
-    return {e.rms*std::sqrt(s.level/std::max(1,n)), e.rms*std::sqrt(s.low/std::max(1,n))};
 }
 
 struct Grid {
@@ -264,7 +248,8 @@ Blend refine(const Edge &a, const Edge &b, const Blend &initial, double length, 
         auto test = q;
         const auto risk = shape(test,a,b,q.cue+q.duration-q.rightSpan,q.center);
         if (risk.voice>.22 || risk.pitch>.31 || risk.energy>.8) continue;
-        const double score = .52*std::min(1.,hold) + .21*similarity + .13*onset
+        const auto check=landing(a,b,q,q.cue+q.duration);
+        const double score = .52*std::min(1.,hold) - .45*check.risk() + .21*similarity + .13*onset
                            + .14*std::min(1.,body.low/ref.low) - .0018*t
                            - .12*risk.voice - .23*risk.pitch - .045*(phase%4!=0);
         if (score<=best) continue;
@@ -273,24 +258,5 @@ Blend refine(const Edge &a, const Edge &b, const Blend &initial, double length, 
         winner = q;
     }
     return runway(a,b,winner,length,x,da,db,ref,shape);
-}
-// Score a link using the music that survives the handoff and the first
-// unmodified bar. A positive score requires energy on both sides.
-inline double continuity(const Edge &a, const Edge &b, const Blend &p) {
-    const double beat=60./p.bpm;
-    const double prefix=p.layerIntro ? p.duration-p.beats*beat : 0.;
-    const double swap=p.swap ? p.bassSwap : p.center*p.duration;
-    const double at=p.tempoRamp ? tempo::fraction(p,swap)*p.duration : swap;
-    const double da=beat*(p.leftSpan-prefix)/(p.duration-prefix), db=beat*p.rightSpan/p.duration;
-    const double exit=p.start+prefix+(at-prefix)*da/beat;
-    const double enter=p.cue+p.duration-p.rightSpan+at*db/beat;
-    const double resume=p.cue+p.duration;
-    if (std::min(da,db)<=0 || enter+8*db>b.slices.size()/8. || resume+4*db>b.slices.size()/8.) return .5;
-    const auto ref=power(a,exit-8*da,8*da);
-    if (ref.low<.02 || ref.level<.05 || ref.low<.34*ref.level) return .5;
-    const auto opening=power(b,enter,8*db), next=power(b,resume,4*db);
-    const auto fit=[](double ratio){ return std::min({1.,ratio,1.45/std::max(.01,ratio)}); };
-    return std::min({fit(opening.level/ref.level), fit(next.level/ref.level),
-                     fit(opening.low/ref.low), fit(next.low/ref.low)});
 }
 } // namespace limusic::drop

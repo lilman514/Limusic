@@ -4,9 +4,51 @@
 #include "dj_balance.h"
 #include "dj_judge.h"
 
+inline bool checkDoubleHits() {
+    using namespace limusic;
+    using namespace limusic::layers;
+    const Treatment vocal{Method::Exchange,"live_remix",8.,Arrangement::Vocal};
+    for (auto kind:{Arrangement::Standard,Arrangement::OutgoingMelody,Arrangement::Return,
+                   Arrangement::Percussion,Arrangement::Interlude}) {
+        auto single=vocal;
+        single.arrangement=kind;
+        if (DoubleHitMeter(single,true,rate).samples(0)) return false;
+    }
+    if (DoubleHitMeter(vocal,false,rate).samples(0)) return false;
+    Blend p;
+    p.beats=8;
+    p.duration=4.;
+    p.leftSpan=3.9;
+    p.rightSpan=4.1;
+    const auto cost=[&](int lag,int count=7,double rhythm=.6,double gain=1.,bool alternate=false) {
+        DoubleHitMeter meter(vocal,true,4*rate);
+        Channel ch;
+        const auto pulse=[&](int bin,bool incoming) {
+            const Stereo hit{.20f,.20f}, silence{};
+            for (int i=bin*meter.hop;i<(bin+2)*meter.hop;++i) if (meter.samples(i)) {
+                meter.capture(i,incoming ? silence : hit,incoming ? hit : silence,.6,rhythm,ch,ch,ch,ch);
+                meter.measure(i,1.,gain,.03);
+            }
+        };
+        for (int k=1;k<=count;++k) {
+            const int bin=int(std::lround(tempo::beatTime(p,k)*rate/meter.hop));
+            pulse(bin,false);
+            pulse(bin+(alternate && k%2 ? -lag : lag),true);
+        }
+        return meter.penalty(p,tempo::beatTime(p,4),.5,0.,4.);
+    };
+    const double full=cost(7);
+    if (full<=0. || full>.18 || cost(-7)!=full || cost(7,4)<=0. || cost(7,4)>=full) return false;
+    if (cost(3) || cost(7,3) || cost(25) || cost(7,7,.6,1.,true)) return false;
+    if (cost(7,7,.1) || cost(7,7,.6,.10)) return false;
+    p.tempoRamp=true;
+    return cost(7)==full && !cost(2);
+}
+
 inline bool checkLockedExchange() {
     using namespace limusic;
     using namespace limusic::layers;
+    if (!checkDoubleHits()) return false;
     MixTrial ref{}, trial{};
     ref.level=ref.bass=.10;
     trial.shared=6;
