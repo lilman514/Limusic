@@ -36,6 +36,11 @@ QObject *part(QObject *item, const char *property) {
 
 bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
   QQuickWindow window;
+  const auto loop = qEnvironmentVariable("LIMUSIC_TEST_COVER");
+  if (!loop.isEmpty()) {
+    window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+    window.setPosition(-7200, -7200);
+  }
   window.resize(1160, 300);
   window.setColor(QColor("#14171c"));
   QQmlPropertyMap appearance;
@@ -46,6 +51,8 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
   appearance.insert("popupTranslucency", 0.2);
   appearance.insert("showBitrate", false);
   appearance.insert("animatedArtworkEnabled", true);
+  appearance.insert({{"backgroundQuality", "medium"}, {"immersiveBackground", false},
+                     {"speed", 1}, {"intensity", 1}, {"saturation", 1}, {"brightness", 0}});
   QQmlContext context(engine.rootContext());
   context.setContextProperty("OrchardAppearance", &appearance);
   QQmlComponent flags(&engine);
@@ -63,19 +70,57 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
       {"nonMusicSkipMode", "off"}, {"nonMusicSegment", QVariantMap{}}, {"currentLiked", true},
       {"likeKnown", true}, {"likeBusy", false}, {"isSignedIn", true}, {"offline", false},
       {"available", false}, {"online", false}, {"message", ""}, {"controlling", false},
-      {"controllers", QVariantList{}}, {"devices", QVariantList{}}, {"role", ""}, {"idle", false}};
-  for (const auto *name : {"OrchardPlayback", "OrchardHome", "OrchardConnect", "OrchardLibrary",
+      {"controllers", QVariantList{}}, {"devices", QVariantList{}}, {"role", ""}, {"idle", false},
+      {"artworkIdle", false}, {"backgroundIdle", false}};
+  QQmlPropertyMap playback;
+  for (auto it = state.cbegin(); it != state.cend(); ++it) playback.insert(it.key(), it.value());
+  playback.insert("animatedArtworkUrl", "");
+  context.setContextProperty("OrchardPlayback", &playback);
+  QQmlComponent cache(&engine);
+  cache.setData(R"(
+    import QtQuick
+    QtObject {
+      signal ready(string remote, string local)
+      signal failed(string remote, bool permanent)
+      function localUrl(url) { return url }
+      function cachedUrl(url) { return url }
+    })", QUrl());
+  std::unique_ptr<QObject> videos(cache.create());
+  if (!videos) return false;
+  context.setContextProperty("OrchardArtworkVideos", videos.get());
+  for (const auto *name : {"OrchardHome", "OrchardConnect", "OrchardLibrary",
                            "OrchardAuth", "OrchardMusicVideo", "OrchardNetwork", "OrchardWindowState"})
     context.setContextProperty(name, state);
   QQmlComponent component(&engine);
   component.setData(R"(
     import QtQuick
     import "components/player"
+    import "components/home"
     Item {
       width: 1160; height: 300
-      Rectangle { id: scene; anchors.fill: parent; color: "#14171c" }
+      property bool showingQueue: false
+      property Item testFrame: null
+      Rectangle {
+        id: scene
+        anchors.fill: parent
+        color: "#14171c"
+        layer.enabled: true
+        PlaybackBackdrop {
+          id: backdropArt
+          anchors.fill: parent
+          playerVisible: true
+          queueArtworkTarget: parent.parent.showingQueue ? queueCover : null
+        }
+      }
+      Item {
+        id: queueCover
+        objectName: "queueTestCover"
+        readonly property real radius: 12
+        x: 300; y: 100; width: 96; height: 96
+      }
       PlayerBar {
         objectName: "testPlayerBar"
+        motionCover: parent.testFrame || backdropArt.trackArtwork
         width: 1120; height: implicitHeight; x: 20; y: canopy ? 16 : 220
         backdrop: scene
         queueOpen: true
@@ -136,5 +181,74 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
       return false;
   }
   QMetaObject::invokeMethod(popup, "close");
-  return check(still, false);
+  if (!check(still, false)) return false;
+  auto *frame = find("barCoverFrame");
+  auto *mask = qobject_cast<QQuickItem *>(find("barCoverMask"));
+  const auto source = [&] { return part(frame, "sourceItem"); };
+  if (!frame || !mask || source() || mask->isVisible()) return false;
+  QQuickItem testFrame(window.contentItem());
+  testFrame.setSize({96, 96});
+  root->setProperty("testFrame", QVariant::fromValue(&testFrame));
+  if (source() != &testFrame || !mask->isVisible() || mask->property("radius").toDouble() != 6) return false;
+  playback.insert("crossfadeActive", true);
+  playback.insert("crossfadeProgress", .075);
+  if (!qFuzzyCompare(mask->opacity(), .5)) return false;
+  playback.insert("crossfadeProgress", .16);
+  if (source() || mask->isVisible()) return false;
+  playback.insert("crossfadeActive", false);
+  bar->setProperty("coverInFlight", true);
+  if (source()) return false;
+  bar->setProperty("coverInFlight", false);
+  appearance.insert("layoutStyle", "glade");
+  settleBar();
+  if (source() != &testFrame || mask->property("radius").toDouble() != 22) return false;
+  root->setProperty("testFrame", QVariant::fromValue<QQuickItem *>(nullptr));
+  if (source()) return false;
+  if (loop.isEmpty()) return true;
+
+  playback.insert("animatedArtworkUrl", QUrl::fromLocalFile(loop).toString());
+  for (int i = 0; i < 50 && !source(); ++i) settleBar(100);
+  auto *cover = qobject_cast<QQuickItem *>(source());
+  if (!cover || cover->width() != cover->height() || !mask->isVisible()) return false;
+  auto *queue = root->findChild<QQuickItem *>("queueTestCover");
+  const auto pixels = [&](QQuickItem *item, const QImage &shot) {
+    const auto box = item->mapRectToScene(item->boundingRect());
+    const auto dpr = window.devicePixelRatio();
+    const QRect area((box.center() * dpr).toPoint() - QPoint(8, 8), QSize(16, 16));
+    return shot.copy(area);
+  };
+  settleBar(250);
+  const auto start = pixels(mask, window.grabWindow());
+  bool changed = false;
+  for (int i = 0; i < 55 && !changed; ++i) {
+    settleBar(200);
+    changed = pixels(mask, window.grabWindow()) != start;
+  }
+  if (!changed) { out << "Player thumbnail stayed still.\n"; return false; }
+  playback.insert("playing", false);
+  settleBar(350);
+  const auto paused = pixels(mask, window.grabWindow());
+  settleBar(300);
+  if (pixels(mask, window.grabWindow()) != paused) return false;
+  root->setProperty("showingQueue", true);
+  playback.insert("playing", true);
+  settleBar(450);
+  if (!queue || source() != cover || cover->parentItem()->parentItem() != queue) return false;
+  for (const auto *layout : {"glade", "canopy"}) {
+    appearance.insert("layoutStyle", layout);
+    settleBar(250);
+    const auto shot = window.grabWindow();
+    const auto center = [&](QQuickItem *item) {
+      return shot.pixelColor((item->mapToScene(item->boundingRect().center()) * window.devicePixelRatio()).toPoint());
+    };
+    const auto mini = center(mask), large = center(queue);
+    out << layout << " player " << mini.name() << " queue " << large.name() << '\n';
+    if (qAbs(mini.red()-large.red()) + qAbs(mini.green()-large.green()) + qAbs(mini.blue()-large.blue()) > 70)
+      return false;
+  }
+  root->setProperty("showingQueue", false);
+  settleBar();
+  if (source() != cover) return false;
+  appearance.insert("animatedArtworkEnabled", false);
+  return !source() && !mask->isVisible();
 }

@@ -48,13 +48,15 @@ Item {
     readonly property Item artworkItem: artworkSlot
     readonly property alias coverTexture: barCover.texture
     property bool coverInFlight: false
+    property Item motionCover: null
     readonly property var artPalette: artworkPalette.palette
 
     // The frame sampler already smooths motion. Keep the application theme on the still palette.
     property color motionAccent: "transparent"
     // Fade the live tint with the outgoing queue cover.
-    readonly property real motionWeight: !motionAccent.a ? 0 : OrchardPlayback.crossfadeActive
+    readonly property real coverWeight: OrchardPlayback.crossfadeActive
         ? Math.max(0, 1 - OrchardPlayback.crossfadeProgress / 0.15) : 1
+    readonly property real motionWeight: motionAccent.a ? coverWeight : 0
     readonly property bool motionActive: motionWeight > 0
     readonly property color stillAccent: theme.accent
     readonly property color accentColor: motionActive ? Qt.tint(stillAccent, Qt.alpha(motionAccent, motionWeight)) : stillAccent
@@ -294,6 +296,32 @@ Item {
                 transitioning: OrchardPlayback.crossfadeActive
                 progress: OrchardPlayback.crossfadeProgress
                 radius: artworkSlot.artRadius
+
+                // Mirror the queue or backdrop frame without opening another decoder.
+                ShaderEffectSource {
+                    id: miniFrame
+                    objectName: "barCoverFrame"
+                    anchors.fill: parent
+                    sourceItem: barCover.visible && !root.coverInFlight && root.coverWeight > 0 ? root.motionCover : null
+                    textureSize: Qt.size(96, 96)
+                    visible: false
+                    hideSource: false
+                    live: OrchardPlayback.playing && !OrchardWindowState.artworkIdle
+                    smooth: true
+                }
+
+                ShaderEffect {
+                    objectName: "barCoverMask"
+                    anchors.fill: parent
+                    visible: miniFrame.sourceItem !== null
+                    opacity: root.coverWeight
+                    property var source: miniFrame
+                    property size size: Qt.size(width, height)
+                    property size cropScale: Qt.size(1, 1)
+                    property real radius: artworkSlot.artRadius
+                    property real bottomRadius: radius
+                    fragmentShader: "qrc:/shaders/rounded_artwork.frag.qsb"
+                }
             }
 
             MouseArea {

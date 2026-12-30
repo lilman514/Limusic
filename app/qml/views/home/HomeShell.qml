@@ -384,7 +384,7 @@ Item {
         id: player
         parent: fullscreenRestore
         coverInFlight: fullscreenLoader.item !== null && fullscreenLoader.item.visible
-
+        motionCover: scene.immersive.trackArtwork
         backdrop: scene
         motionAccent: scene.immersive.trackAccent
         backdropLive: true

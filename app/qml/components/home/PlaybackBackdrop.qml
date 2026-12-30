@@ -36,8 +36,11 @@ ImmersiveBackground {
             || (!!OrchardPlayback.animatedArtworkUrl && cover.source.toString() === OrchardPlayback.animatedArtworkUrl))
     readonly property bool detailCover: !!cover?.frameSink && !queueArtworkTarget
         && (matchesTrack || (!OrchardPlayback.track.thumbnail && !OrchardPlayback.animatedArtworkUrl))
-    readonly property color trackAccent: OrchardAppearance.animatedArtworkEnabled && !!OrchardPlayback.track.id
-        && (!detailCover || matchesTrack) ? displayAccent : "transparent"
+    readonly property bool trackMotion: OrchardAppearance.animatedArtworkEnabled && !!OrchardPlayback.track.id
+        && (!detailCover || matchesTrack)
+    readonly property color trackAccent: trackMotion ? displayAccent : "transparent"
+    readonly property Item trackArtwork: !trackMotion || !playerVisible ? null
+        : detailCover ? (cover?.live ? cover : null) : (trackLoop.item?.live ? trackLoop.item : null)
     readonly property bool followTrack: playerVisible || !!queueArtworkTarget
 
     source: OrchardAppearance.immersiveBackground ? (OrchardPlayback.track.thumbnail || detailThumbnail) : ""
@@ -57,7 +60,9 @@ ImmersiveBackground {
         id: trackLoop
         // The player colors can stay live with the background switched off.
         parent: root.queueArtworkTarget || root.parent
-        anchors.fill: parent
+        // Keep the video crop square when only the player thumbnail is visible.
+        width: root.queueArtworkTarget?.width ?? 96
+        height: width
         opacity: root.queueArtworkTarget ? 1 : 0
         active: OrchardAppearance.animatedArtworkEnabled && !!OrchardPlayback.animatedArtworkUrl
             && root.followTrack && !root.detailCover

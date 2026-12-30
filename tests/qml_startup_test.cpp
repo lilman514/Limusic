@@ -431,6 +431,10 @@ int main(int argc, char *argv[]) {
     output << "Player bar color check failed.\n";
     return 1;
   }
+  if (application.arguments().contains("--player-bar-only")) {
+    output << "Player bar checks passed.\n";
+    return 0;
+  }
   if (!verifyScaleControls(engine, output)) {
     output << "Orchard interface scale controls failed their runtime check.\n";
     return 1;

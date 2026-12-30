@@ -17,7 +17,7 @@ The launcher contains the player and checks GitHub for updates each time you ope
 - Open the mix visualizer to see the current track in blue and the next in red. Hide it without changing playback. Rate a transition after you hear it.
 - Give a stem exchange or loop remix one or two stars overall to skip that family of mixes for those two songs in that order. Ratings stay on this device.
 - Choose **Smart fade**, a **Fixed** crossfade or **Off** in Playback settings if you prefer simpler transitions.
-- With animated art enabled, the background, cover glow, synced lyrics and player bar follow the colors of supported moving covers. The progress bar, volume slider and active buttons stay in sync even with the immersive background off.
+- With animated art enabled, the small cover in the player bar plays the same loop as the queue. The background, cover glow, synced lyrics and player controls follow its colors. The progress bar, volume slider and active buttons stay in sync even with the immersive background off.
 
 ## Optional local AI stems
 

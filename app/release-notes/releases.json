@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.1.4",
+    "date": "2026-12-29",
+    "title": "Animated mini cover",
+    "sections": [
+      {
+        "title": "Player bar",
+        "items": [
+          "The small album cover plays the artwork loop in Glade and Canopy. It stays in sync with the queue and the player colors.",
+          "Pause playback to hold the current frame. Turn off animated artwork to use the still cover."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.3",
     "date": "2026-12-29",
     "title": "Animated player colors",

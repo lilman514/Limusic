@@ -1,8 +1,8 @@
 #include <windows.h>
 1 ICON "qml/assets/limusic.ico"
 1 VERSIONINFO
-FILEVERSION 1,1,3,0
-PRODUCTVERSION 1,1,3,0
+FILEVERSION 1,1,4,0
+PRODUCTVERSION 1,1,4,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -11,9 +11,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "Limusic"
-      VALUE "FileVersion", "1.1.3"
+      VALUE "FileVersion", "1.1.4"
       VALUE "ProductName", "Limusic"
-      VALUE "ProductVersion", "1.1.3"
+      VALUE "ProductVersion", "1.1.4"
       VALUE "OriginalFilename", "Limusic.exe"
       VALUE "Comments", "Personal build based on Orchard by SFG545"
     END

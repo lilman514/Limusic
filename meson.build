@@ -1,4 +1,4 @@
-project('Orchard', ['c', 'cpp'], version: '1.1.3', meson_version: '>=1.12.0',
+project('Orchard', ['c', 'cpp'], version: '1.1.4', meson_version: '>=1.12.0',
   subproject_dir: 'third_party', default_options: ['cpp_std=c++20', 'b_lto=false'])
 
 cmake = import('cmake')
@@ -583,7 +583,7 @@ qml_startup_test = executable('orchard_qml_startup_test',
   files('tests/qml_startup_test.cpp', 'tests/memory_ui_checks.cpp', 'tests/image_dimensions_checks.cpp',
         'tests/video_controls_checks.cpp', 'tests/player_bar_checks.cpp',
         'tests/queue_ui_checks.cpp', 'tests/welcome_ui_checks.cpp'),
-  objects: [orchard.extract_objects(qml_module, qml_wrapper_resources, qmldir_resources, qml_files_qrc, assets_qrc, exe_moc,
+  objects: [orchard.extract_objects(qml_module, qml_wrapper_resources, qmldir_resources, qml_files_qrc, assets_qrc, shaders_cpp, exe_moc,
     files('app/src/appearance/artwork_palette.cpp',
       'app/src/appearance/image_dimensions.cpp',
       'app/src/appearance/kawarp_background.cpp',
