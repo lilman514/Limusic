@@ -17,6 +17,7 @@
  * along with Orchard. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import Orchard
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -157,13 +158,11 @@ ColumnLayout {
                     border.color: "#1cffffff"
                     clip: true
 
-                    Image {
+                    ArtworkLogo {
+                        objectName: "aboutLogo"
                         anchors.fill: parent
                         anchors.margins: 1
-                        source: "qrc:/qt/qml/Orchard/app/qml/assets/limusic.png"
-                        fillMode: Image.PreserveAspectCrop
-                        smooth: true
-                        mipmap: true
+                        tint: Window.window?.logoAccent ?? "transparent"
                     }
                 }
 

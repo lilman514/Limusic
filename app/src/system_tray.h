@@ -19,7 +19,9 @@
 
 #pragma once
 
+#include <QColor>
 #include <QObject>
+#include <QTimer>
 #include <QPointer>
 #include <QSettings>
 
@@ -45,6 +47,7 @@ public:
     void setCloseToTray(bool value);
     void setWindow(QWindow *window);
 
+    Q_INVOKABLE void setLogoAccent(const QColor &color);
     Q_INVOKABLE void showWindow();
     Q_INVOKABLE void toggleWindow();
 
@@ -67,4 +70,7 @@ private:
     QAction *m_next = nullptr;
     QAction *m_showHide = nullptr;
     QString m_toolTip;
+    QTimer m_logoTimer;
+    QColor m_pendingTint{Qt::transparent};
+    QColor m_iconTint{Qt::transparent};
 };

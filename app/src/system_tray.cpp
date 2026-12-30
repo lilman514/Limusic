@@ -47,6 +47,17 @@ SystemTray::SystemTray(PlaybackController *playback, AuthManager *auth, QObject 
     m_settings.beginGroup(QStringLiteral("tray"));
     m_closeToTray = m_settings.value(QStringLiteral("closeToTray"), stranded.isValid() ? stranded : false).toBool();
 
+#ifdef Q_OS_WIN
+    m_logoTimer.setSingleShot(true);
+    connect(&m_logoTimer, &QTimer::timeout, this, [this] {
+        if (m_pendingTint == m_iconTint) return;
+        m_iconTint = m_pendingTint;
+        const QIcon icon = appIcon(m_iconTint);
+        if (m_window) m_window->setIcon(icon);
+        if (m_icon) m_icon->setIcon(icon);
+    });
+#endif
+
     if (!QSystemTrayIcon::isSystemTrayAvailable())
         return;
 
@@ -104,9 +115,23 @@ void SystemTray::setWindow(QWindow *window)
     if (m_window)
         disconnect(m_window, nullptr, this, nullptr);
     m_window = window;
+    if (m_window && m_iconTint.alpha())
+        m_window->setIcon(appIcon(m_iconTint));
     if (m_window)
         connect(m_window, &QWindow::visibleChanged, this, &SystemTray::refresh);
     refresh();
+}
+
+void SystemTray::setLogoAccent(const QColor &color)
+{
+#ifdef Q_OS_WIN
+    // Coalesce animated frames without postponing updates on a continuous loop.
+    m_pendingTint = QColor::fromRgba(color.rgba());
+    if (!m_logoTimer.isActive() && m_pendingTint != m_iconTint)
+        m_logoTimer.start(250);
+#else
+    Q_UNUSED(color)
+#endif
 }
 
 void SystemTray::showWindow()

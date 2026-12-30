@@ -18,7 +18,10 @@
  */
 
 #pragma once
+#include <QColor>
 #include <QIcon>
 
-// App logo decoded at tray/window size; the bundled PNG is 512 px.
-QIcon appIcon();
+class QPainter;
+
+void drawAppLogo(QPainter *painter, const QRectF &bounds, const QColor &tint);
+QIcon appIcon(const QColor &tint = Qt::transparent);

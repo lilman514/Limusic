@@ -1,4 +1,4 @@
-project('Orchard', ['c', 'cpp'], version: '1.1.5', meson_version: '>=1.12.0',
+project('Orchard', ['c', 'cpp'], version: '1.1.6', meson_version: '>=1.12.0',
   subproject_dir: 'third_party', default_options: ['cpp_std=c++20', 'b_lto=false'])
 
 cmake = import('cmake')
@@ -410,6 +410,7 @@ app_dep = declare_dependency(link_with: app_lib, include_directories: app_inc,
   dependencies: app_dependencies, compile_args: app_args)
 
 qml_type_headers = [
+  'app/src/appearance/artwork_logo.h',
   'app/src/appearance/image_dimensions.h',
   'app/src/appearance/artwork_palette.h',
   'app/src/appearance/kawarp_background.h',
@@ -589,7 +590,7 @@ qml_startup_test = executable('orchard_qml_startup_test',
       'app/src/appearance/kawarp_background.cpp',
       'app/src/appearance/liquid_glass.cpp',
       'app/src/appearance/video_hole.cpp')), app_lib.extract_objects(
-    files('app/src/appearance/artwork_sampler.cpp',
+    files('app/src/app_icon.cpp', 'app/src/appearance/artwork_sampler.cpp',
       'app/src/appearance/kawarp_artwork.cpp',
       'app/src/appearance/lucide_icon_provider.cpp'))],
   include_directories: app_inc,

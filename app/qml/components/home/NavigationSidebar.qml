@@ -140,13 +140,12 @@ Item {
             spacing: 9
             leftPadding: root.compact ? Math.max(0, (width - 32) / 2) : 0
 
-            Image {
+            ArtworkLogo {
+                objectName: "sidebarLogo"
                 anchors.verticalCenter: parent.verticalCenter
                 width: 32
                 height: 32
-                source: "../../assets/limusic.png"
-                sourceSize: Qt.size(64, 64)
-                fillMode: Image.PreserveAspectFit
+                tint: Window.window?.logoAccent ?? "transparent"
             }
 
             Text {

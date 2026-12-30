@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.1.6",
+    "date": "2026-12-29",
+    "title": "Artwork-colored logo",
+    "sections": [
+      {
+        "title": "Appearance",
+        "items": [
+          "The Limusic logo in the sidebar and About follows the cover colors as animated artwork plays.",
+          "The running window and tray icons follow along on Windows. The classic lime logo returns when there is no cover."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.5",
     "date": "2026-12-29",
     "title": "Auto Mix follow-through",

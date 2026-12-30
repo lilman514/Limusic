@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "app_icon.h"
 #include <QColor>
+#include <QTemporaryDir>
 #include <QDir>
 #include <QEventLoop>
 #include <QImage>
@@ -94,12 +96,21 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
   QQmlComponent component(&engine);
   component.setData(R"(
     import QtQuick
+    import Orchard as Limusic
     import "components/player"
     import "components/home"
     Item {
       width: 1160; height: 300
       property bool showingQueue: false
       property Item testFrame: null
+      property color sample: "transparent"
+      property bool simulated: true
+      Limusic.ArtworkLogo {
+        objectName: "logoTest"
+        x: 40; y: 110; z: 1
+        width: 72; height: 72
+        tint: bar.logoAccent
+      }
       Rectangle {
         id: scene
         anchors.fill: parent
@@ -119,7 +130,9 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
         x: 300; y: 100; width: 96; height: 96
       }
       PlayerBar {
+        id: bar
         objectName: "testPlayerBar"
+        motionAccent: parent.simulated ? parent.sample : backdropArt.trackAccent
         motionCover: parent.testFrame || backdropArt.trackArtwork
         width: 1120; height: implicitHeight; x: 20; y: canopy ? 16 : 220
         backdrop: scene
@@ -144,13 +157,21 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
         << ", got " << (actual.isValid() ? actual.name() : QStringLiteral("missing")) << '\n';
     return false;
   };
+  auto *logo = root->findChild<QQuickItem *>("logoTest");
+  if (!logo) return false;
+  const auto logoSample = [&] {
+    return window.grabWindow().pixelColor((logo->mapToScene({56, 44}) * window.devicePixelRatio()).toPoint());
+  };
+  const auto original = logoSample();
+  if (!(original.green() > original.red() + 50 && original.green() > original.blue() + 40)) return false;
   const auto check = [&](QColor color, bool live) {
-    bar->setProperty("motionAccent", live ? color : QColor(Qt::transparent));
+    root->setProperty("sample", live ? color : QColor(Qt::transparent));
     settleBar();
     auto *play = visualChild(bar, "barPlay");
     auto *symbol = part(play, "contentItem");
     if (bar->property("motionActive").toBool() != live || appearance.value("artworkAccent") != global ||
         !matches(bar, "accentColor", color, "accent") ||
+        !matches(logo, "tint", live ? color : QColor(Qt::transparent), "logo") ||
         !matches(bar, "stillAccent", still, "still palette") ||
         !matches(find("barProgressFill"), "baseColor", color, "progress fill") ||
         !matches(part(find("barProgress"), "handle"), "color", color, "seek handle") ||
@@ -165,7 +186,15 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
                             "play contrast");
   };
   const QColor blue("#6cb4f9"), orange("#f6a664");
-  if (!check(blue, true) || !check(QColor("#08213a"), true) || !check(orange, true)) return false;
+  if (!check(blue, true) || logoSample().blue() < logoSample().red() + 60 ||
+      !check(QColor("#08213a"), true) || !check(orange, true) || logoSample().red() < logoSample().blue() + 60)
+    return false;
+  for (const auto &tint : {blue, orange, QColor("#08213a"), QColor("#fefefe"), QColor("#111111")}) {
+    const QImage icon = appIcon(tint).pixmap(128).toImage();
+    const QColor mark = icon.pixelColor(34, 57), tile = icon.pixelColor(100, 80);
+    if (icon.pixelColor(0, 0).alpha() || mark != QColor("#102322") ||
+        tile.alpha() != 255 || qGray(tile.rgb()) <= qGray(mark.rgb()) + 60) return false;
+  }
   const auto folder = qEnvironmentVariable("LIMUSIC_DJ_PREVIEW_DIR");
   if (!folder.isEmpty() && !window.grabWindow().save(QDir(folder).filePath("bar-glade.png"))) return false;
   appearance.insert("layoutStyle", "canopy");
@@ -181,35 +210,59 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
       return false;
   }
   QMetaObject::invokeMethod(popup, "close");
-  if (!check(still, false)) return false;
+  if (!check(still, false) || logoSample() != original) return false;
+  QTemporaryDir dir;
+  QImage stillCover(64, 64, QImage::Format_RGB32);
+  stillCover.fill(QColor("#2266dd"));
+  const auto file = dir.filePath("blue.png");
+  if (!dir.isValid() || !stillCover.save(file)) return false;
+  playback.insert("track", QVariantMap{{"id", "local:test"}, {"thumbnail", QUrl::fromLocalFile(file).toString()}});
+  for (int i = 0; i < 30 && !bar->property("logoAccent").value<QColor>().alpha(); ++i) settleBar(50);
+  settleBar(700);
+  const auto blueCover = bar->property("accentColor").value<QColor>();
+  if (!matches(logo, "tint", blueCover, "still logo") || blueCover.blue() < blueCover.red() + 30) return false;
+  root->setProperty("sample", orange);
+  playback.insert("crossfadeActive", true);
+  playback.insert("crossfadeProgress", .075);
+  if (!matches(logo, "tint", bar->property("accentColor").value<QColor>(), "fading logo")) return false;
+  playback.insert("crossfadeProgress", .16);
+  if (!matches(logo, "tint", blueCover, "release logo")) return false;
+  playback.insert("crossfadeActive", false);
+  root->setProperty("simulated", false);
+  out << "Logo still " << blueCover.name() << ", contrast and crossfade passed.\n";
   auto *frame = find("barCoverFrame");
   auto *mask = qobject_cast<QQuickItem *>(find("barCoverMask"));
   const auto source = [&] { return part(frame, "sourceItem"); };
-  if (!frame || !mask || source() || mask->isVisible()) return false;
+  const auto fail = [&](const char *what) {
+    out << "Player artwork check failed at " << what << '\n';
+    return false;
+  };
+  if (!frame || !mask || source() || mask->isVisible()) return fail("still cover");
   QQuickItem testFrame(window.contentItem());
   testFrame.setSize({96, 96});
   root->setProperty("testFrame", QVariant::fromValue(&testFrame));
-  if (source() != &testFrame || !mask->isVisible() || mask->property("radius").toDouble() != 6) return false;
+  if (source() != &testFrame || !mask->isVisible() || mask->property("radius").toDouble() != 6) return fail("Canopy crop");
   playback.insert("crossfadeActive", true);
   playback.insert("crossfadeProgress", .075);
-  if (!qFuzzyCompare(mask->opacity(), .5)) return false;
+  if (!qFuzzyCompare(mask->opacity(), .5)) return fail("half fade");
   playback.insert("crossfadeProgress", .16);
-  if (source() || mask->isVisible()) return false;
+  if (source() || mask->isVisible()) return fail("end fade");
   playback.insert("crossfadeActive", false);
   bar->setProperty("coverInFlight", true);
-  if (source()) return false;
+  if (source()) return fail("cover in flight");
   bar->setProperty("coverInFlight", false);
   appearance.insert("layoutStyle", "glade");
   settleBar();
-  if (source() != &testFrame || mask->property("radius").toDouble() != 22) return false;
+  window.grabWindow(); // Force layout even when the native test window is off screen.
+  if (source() != &testFrame || mask->property("radius").toDouble() != 22) return fail("Glade crop");
   root->setProperty("testFrame", QVariant::fromValue<QQuickItem *>(nullptr));
-  if (source()) return false;
+  if (source()) return fail("frame removal");
   if (loop.isEmpty()) return true;
 
   playback.insert("animatedArtworkUrl", QUrl::fromLocalFile(loop).toString());
   for (int i = 0; i < 50 && !source(); ++i) settleBar(100);
   auto *cover = qobject_cast<QQuickItem *>(source());
-  if (!cover || cover->width() != cover->height() || !mask->isVisible()) return false;
+  if (!cover || cover->width() != cover->height() || !mask->isVisible()) return fail("video frame");
   auto *queue = root->findChild<QQuickItem *>("queueTestCover");
   const auto pixels = [&](QQuickItem *item, const QImage &shot) {
     const auto box = item->mapRectToScene(item->boundingRect());
@@ -219,21 +272,32 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
   };
   settleBar(250);
   const auto start = pixels(mask, window.grabWindow());
+  for (int i = 0; i < 30 && !bar->property("motionActive").toBool(); ++i) settleBar(100);
+  if (!bar->property("motionActive").toBool()) return fail("live tint");
+  const QColor firstTint = logoSample();
   bool changed = false;
   for (int i = 0; i < 55 && !changed; ++i) {
     settleBar(200);
     changed = pixels(mask, window.grabWindow()) != start;
   }
   if (!changed) { out << "Player thumbnail stayed still.\n"; return false; }
+  const auto moved = [&] {
+    const auto t = logoSample();
+    return qAbs(t.red()-firstTint.red()) + qAbs(t.green()-firstTint.green()) + qAbs(t.blue()-firstTint.blue()) > 24;
+  };
+  for (int i = 0; i < 60 && !moved(); ++i) settleBar(200);
+  if (!moved()) { out << "Logo stayed still.\n"; return false; }
+  out << "Animated logo " << firstTint.name() << " to " << logoSample().name() << '\n';
   playback.insert("playing", false);
   settleBar(350);
   const auto paused = pixels(mask, window.grabWindow());
+  const auto held = logoSample();
   settleBar(300);
-  if (pixels(mask, window.grabWindow()) != paused) return false;
+  if (pixels(mask, window.grabWindow()) != paused || logoSample() != held) return fail("paused frame and tint");
   root->setProperty("showingQueue", true);
   playback.insert("playing", true);
   settleBar(450);
-  if (!queue || source() != cover || cover->parentItem()->parentItem() != queue) return false;
+  if (!queue || source() != cover || cover->parentItem()->parentItem() != queue) return fail("queue cover");
   for (const auto *layout : {"glade", "canopy"}) {
     appearance.insert("layoutStyle", layout);
     settleBar(250);
@@ -244,11 +308,11 @@ bool verifyPlayerBarColors(QQmlEngine &engine, QTextStream &out) {
     const auto mini = center(mask), large = center(queue);
     out << layout << " player " << mini.name() << " queue " << large.name() << '\n';
     if (qAbs(mini.red()-large.red()) + qAbs(mini.green()-large.green()) + qAbs(mini.blue()-large.blue()) > 70)
-      return false;
+      return fail("queue frame sync");
   }
   root->setProperty("showingQueue", false);
   settleBar();
-  if (source() != cover) return false;
+  if (source() != cover) return fail("return to player");
   appearance.insert("animatedArtworkEnabled", false);
-  return !source() && !mask->isVisible();
+  return !source() && !mask->isVisible() && matches(logo, "tint", blueCover, "motion disabled");
 }

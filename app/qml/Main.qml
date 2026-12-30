@@ -30,6 +30,8 @@ Window {
     id: mainWindow
 
     property bool troubleModalOpen: false
+    readonly property color logoAccent: homeShell.item && OrchardPlayback.track.id ? homeShell.item.logoAccent : "transparent"
+    onLogoAccentChanged: OrchardTray.setLogoAccent(logoAccent)
     readonly property bool nativeWindowFrame: Qt.platform.os === "windows" && OrchardWindowState.systemTitleBar
     // macOS keeps a titled window with the content under a transparent titlebar, so the
     // traffic lights, edge resizing and fullscreen stay native.

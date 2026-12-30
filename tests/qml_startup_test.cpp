@@ -342,7 +342,12 @@ static bool verifySidebarReorder(QQmlEngine &engine, QTextStream &output) {
   context->setContextProperty("OrchardLocal", &local);
   context->setContextProperty("OrchardNetwork", &network);
   context->setContextProperty("OrchardOffline", &offline);
-  QQuickWindow window;
+  QQmlComponent host(&engine);
+  host.setData("import QtQuick\nWindow { property color logoAccent: '#63b5e8' }", QUrl());
+  std::unique_ptr<QObject> frame(host.create());
+  if (!qobject_cast<QQuickWindow *>(frame.get())) return false;
+  auto &window = *qobject_cast<QQuickWindow *>(frame.get());
+  window.setColor(QColor("#14171c"));
   window.resize(300, 600);
   QQmlComponent component(&engine, QUrl("qrc:/qt/qml/Orchard/app/qml/components/home/NavigationSidebar.qml"));
   std::unique_ptr<QObject> object(component.create());
@@ -357,6 +362,17 @@ static bool verifySidebarReorder(QQmlEngine &engine, QTextStream &output) {
   QEventLoop wait;
   QTimer::singleShot(100, &wait, &QEventLoop::quit);
   wait.exec();
+  auto *logo = sidebar->findChild<QQuickItem *>("sidebarLogo");
+  if (!logo || logo->property("tint").value<QColor>() != QColor("#63b5e8")) return false;
+  const QString folder = qEnvironmentVariable("LIMUSIC_DJ_PREVIEW_DIR");
+  for (const auto &color : {QColor("#63b5e8"), QColor("#ed709e"), QColor("#ef944b")}) {
+    window.setProperty("logoAccent", color);
+    QTimer::singleShot(80, &wait, &QEventLoop::quit);
+    wait.exec();
+    if (logo->property("tint").value<QColor>() != color) return false;
+    if (!folder.isEmpty() && !window.grabWindow().copy(0, 0, 210, 100)
+        .save(folder + "/logo-" + color.name().mid(1) + ".png")) return false;
+  }
   auto *list = sidebar->findChild<QQuickItem *>("sidebarPlaylists");
   if (!list || list->property("count").toInt() != 3) return false;
   const QPointF start = list->mapToScene(QPointF(80, 20));

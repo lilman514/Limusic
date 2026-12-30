@@ -60,6 +60,7 @@ Item {
     readonly property bool motionActive: motionWeight > 0
     readonly property color stillAccent: theme.accent
     readonly property color accentColor: motionActive ? Qt.tint(stillAccent, Qt.alpha(motionAccent, motionWeight)) : stillAccent
+    readonly property color logoAccent: motionActive || artworkPalette.ready ? accentColor : "transparent"
     readonly property color playIconColor: {
         const lin = (c) => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
         const luminance = 0.2126 * lin(accentColor.r) + 0.7152 * lin(accentColor.g) + 0.0722 * lin(accentColor.b);

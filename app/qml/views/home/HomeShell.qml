@@ -36,7 +36,6 @@ Item {
     property int visibilityBeforeFullscreen: -1
     // Windowed size to put back when fullscreen ends; the compositor may hand back a stale one.
     property size sizeBeforeFullscreen: Qt.size(0, 0)
-    // Scene and pill are fully hidden behind the player, so skip drawing them.
     property bool videoCovered: false
     readonly property bool fullscreenCovering: videoCovered || (fullscreenLoader.item !== null && fullscreenLoader.item.covering)
     property string currentPage: "home"
@@ -45,8 +44,9 @@ Item {
     property string noticeMessage: ""
     readonly property alias searchDebounce: searchDebounce
     property var history: []
-    property var currentItem: ({
-    })
+    property var currentItem: ({})
+    readonly property color logoAccent: fullscreenOpen && fullscreenLoader.item?.backdrop.motionAccent.a > 0
+        ? fullscreenLoader.item.backdrop.motionAccent : player.logoAccent
     readonly property bool canopy: OrchardAppearance.layoutStyle === "canopy"
     readonly property bool immersiveReady: OrchardAppearance.immersiveBackground && scene.immersive.ready
 
