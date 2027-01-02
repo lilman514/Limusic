@@ -199,7 +199,8 @@ export async function djCandidates(payload = {}, references = referenceTracks, r
   const offset = seeded && anchors.length ? (seed.id.charCodeAt(0) + round * baseWidth) % anchors.length : 0;
   const rotated = anchors.slice(offset).concat(anchors.slice(0, offset));
   const probes = [...new Map(rotated.map(t => [t.id, t])).values()].slice(0, width);
-  if (seeded && !round && !(rotating ? anchors : probes).some(t => t.id === seed.id)) probes.push(seed);
+  // Probe the live queue tail alongside the rotating source radios. It shares the round's probe budget.
+  if (seeded && !probes.some(t => t.id === seed.id)) probes.push(seed);
   const relatedRows = async () => {
     const pages = await Promise.allSettled(probes.map(async t => ({
       original: anchors.some(a => a.id === t.id),

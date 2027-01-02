@@ -55,7 +55,11 @@ std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA
         const int lead=before-round%before;
         const int tail=after-(round/before+round%after)%after;
         for (bool kitFirst : {true,false}) {
-            if (p.dropAt>0. && !kitFirst) continue;
+            // When the drop has no percussion pickup, try the isolated backing
+            // over the original kit. The low end still lands on the downbeat.
+            const bool overDrop = p.dropAt>0. && !kitFirst;
+            if (overDrop && (sparse || !report.phraseFlags || length<8 ||
+                             span.compatibility<.6 || span.color<.45)) continue;
             std::optional<Exchange> best;
             double loss=0.;
             // Try the rotating phrase first. Keep it on ties and for weak evidence.
@@ -64,8 +68,8 @@ std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA
                 if (!pickups[early]) pickups[early].emplace(b,kitB,right,at(-early),center);
                 const auto &pickup=*pickups[early];
                 const double incoming=kitFirst ? pickup.kit/in.kit : pickup.bed/in.bed;
-                for (int j=0;j<after;++j) {
-                    const int late=1+(tail+j-1)%after;
+                for (int j=0;j<(overDrop ? 1 : after);++j) {
+                    const int late=overDrop ? 1 : 1+(tail+j-1)%after;
                     if (!releases[late]) releases[late].emplace(a,kitA,left,center,at(late));
                     const auto &release=*releases[late];
                     const double held=kitFirst ? release.bed/out.bed : release.kit/out.kit;
@@ -101,6 +105,26 @@ std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA
                 selected.push_back(order[i]);
     }
     return selected;
+}
+
+// A one-kit handoff can leave too little of the other deck between hits.
+// Audition a longer backing bed on the same faders, keeping the sub, kit and
+// lead gates intact. The rendered sum still has to pass every exchange check.
+inline std::vector<Stagger> backingOptions(std::vector<Stagger> stages) {
+    const int count=int(stages.size());
+    for (bool first : {true,false}) {
+        for (int i=count-1;i>=0;--i) {
+            auto next=stages[i];
+            auto &swap=next.swap;
+            if ((swap.drums<swap.music)!=first || next.method.beats<8 ||
+                swap.affinity<.68 || next.span.compatibility<.58) continue;
+            swap.carryBacking=true;
+            swap.musicSupport=.62+.26*next.span.color;
+            stages.push_back(next);
+            break;
+        }
+    }
+    return stages;
 }
 
 // A standard exchange can pass the same timing tests even if a proposed

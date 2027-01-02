@@ -4,6 +4,7 @@
 #include "dj_drums.h"
 #include "dj_prepare.h"
 #include "dj_audition.h"
+#include "dj_layer_fit.h"
 #include "dj_approach.h"
 #include "dj_report.h"
 #include "dj_sections.h"
@@ -182,7 +183,7 @@ QJsonObject djProfile(const Audio &sound, const Edge &edge, double boundary, boo
 
 struct Recording {
     Edge head, tail;
-    double headSeconds = 0, tailSeconds = 0, earlier = 0;
+    double total = 0, headSeconds = 0, tailSeconds = 0, earlier = 0;
     QJsonObject entry, exit;
 };
 
@@ -245,6 +246,7 @@ Measurement measure(const QJsonObject &req, bool opener = false) {
     const auto total = measuredDuration(local, duration);
     if (total < 45 || total > 900) throw std::runtime_error("Unknown recording duration");
     auto song = std::make_shared<Recording>();
+    song->total = total;
     {
         Window opening;
         opening.load(path,0,false,total);
@@ -323,16 +325,7 @@ QJsonObject scanBatch(const QJsonObject &req) {
                     QJsonArray link{i, j, plan.bpm, plan.beats, plan.swap,
                                     handoffLeft(plan, a.tailSeconds) + a.earlier,
                                     a.tailSeconds - plan.start + a.earlier};
-                    const double score = drums::similarity(a.tail, b.head, plan);
-                    const bool energy = req.value("energyFit").toBool();
-                    if (score >= 0 || energy) {
-                        link.append(score >= 0 ? score : .5);
-                        const bool groove = plan.houseGroove || plan.dropAt>0.;
-                        if (energy) {
-                            link.append(groove);
-                            link.append(drop::continuity(a.tail,b.head,plan));
-                        } else if (groove && req.value("houseGrooves").toBool()) link.append(true);
-                    }
+                    layerfit::append(link, a.tail, b.head, plan, req);
                     pairs.append(link);
                 }
             } catch (const std::runtime_error &) {
@@ -340,7 +333,13 @@ QJsonObject scanBatch(const QJsonObject &req) {
             }
         }
     }
-    return {{"bytes", 0}, {"measured", measured}, {"pairs", pairs}, {"clocks", clocks}, {"timing", timing}};
+    QJsonObject batch{{"bytes", 0}, {"measured", measured}, {"pairs", pairs}, {"clocks", clocks}, {"timing", timing}};
+    if (req["remixFit"].toBool()) {
+        QJsonArray durations;
+        for (const auto &song : songs) durations.append(song ? song->total : 0.);
+        batch["durations"] = durations;
+    }
+    return batch;
 }
 
 QJsonObject prepare(const QJsonObject &req, Audio &result) {
@@ -484,6 +483,7 @@ int main(int argc, char **argv) {
             if (req.contains("djBatch")) header = scanBatch(req);
             else if (req.contains("djScanUrl")) header = scanFile(req);
             else header = prepare(req, buffer);
+            if (req["assessmentOnly"].toBool()) { buffer.clear(); header["bytes"] = 0; }
         } catch (const std::exception &error) {
             header = {{"error", QString::fromUtf8(error.what())}};
             buffer.clear();

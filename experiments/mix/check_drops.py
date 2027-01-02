@@ -105,8 +105,23 @@ def check(root, worker):
                  outgoingDuration=SECONDS, incomingDuration=SECONDS) for pair in pairs]
     balanced = dict(jobs[0], style="balanced")
     # Re-use the same worker across mode changes to exercise its intro cache.
-    requests = [dict(djBatch=rows, houseGrooves=True, energyFit=True), balanced, jobs[0], balanced, *jobs[1:]]
-    (batch, _), before, first, after, *rest = evaluate(worker, requests)
+    scan = dict(djBatch=rows, houseGrooves=True, energyFit=True)
+    requests = [scan, dict(scan, remixFit=True), dict(djBatch=rows, remixFit=True),
+                balanced, jobs[0], balanced, *jobs[1:]]
+    (batch, _), (scored, data), again, before, first, after, *rest = evaluate(worker, requests)
+    assert not data and (scored, data) == again
+    assert "durations" not in batch and scored["durations"] == [SECONDS] * len(rows)
+    if (worker.parent / ("ffprobe" + worker.suffix)).is_file():
+        sample = [dict(rows[0], duration=0), None, dict(rows[1], duration=SECONDS-.4)]
+        ((measured, _),) = evaluate(worker, [dict(djBatch=sample, remixFit=True)])
+        assert measured["durations"] == [SECONDS, 0, SECONDS], measured
+    assert all(len(row) == 10 for row in batch["pairs"])
+    assert [row[:10] for row in scored["pairs"]] == batch["pairs"]
+    assert all(len(row) == 11 and math.isfinite(row[10]) and 0 <= row[10] <= 1 for row in scored["pairs"])
+    fit = {(names[row[0]], names[row[1]]): row[10] for row in scored["pairs"]}
+    # Nearly identical tempo and percussion. One entry loses its low end.
+    assert fit["left", "strong"] >= .70 and fit["left", "sub"] < .30, fit
+    assert fit["slower", "strong"] > fit["slower", "sub"], fit
     assert before == after, "balanced audio changed after DJ mode"
     normal, pcm = before
     check_output(root, *pairs[0], normal, pcm, SECONDS)

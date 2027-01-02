@@ -26,8 +26,9 @@ def check(root, worker):
     late = dict(steps[2], position=SECONDS-3)
     unclocked = pair(root, "left", "nondance")
     local = dict(unclocked, refinePass=3)
-    requests = [batch, job, *steps, late, local, steps[2], job, batch]
-    scan, legacy, quick, full, extended, different, expired, free, repeat, reset, rescan = evaluate(worker, requests)
+    requests = [batch, job, *steps, late, local, dict(steps[2], assessmentOnly=True), steps[2], job, batch]
+    scan, legacy, quick, full, extended, different, expired, free, probe, repeat, reset, rescan = evaluate(worker, requests)
+    assert probe == (dict(extended[0], bytes=0), b""), "An audition should retain the analysis without PCM"
     assert scan == rescan and legacy == reset and extended == repeat
     assert "refinePass" not in legacy[0]
     benchmark = dict(steps[0], compareEarlyBlend=True)

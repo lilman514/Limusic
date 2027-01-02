@@ -52,6 +52,7 @@ inline double exchangeSupport(const Envelope &g) {
 struct Exchange {
     double drums=-1, music=-1, affinity=0;
     double kitSupport=.68, musicSupport=-1.;
+    bool carryBacking=false;
     bool plan(const Audio &a, const Audio &b, const Audio &kitA, const Audio &kitB,
               const Parts &left, const Parts &right, const Sustain &span,
               const PairFit &pair, const Blend &p, double center, double beat) {
@@ -86,7 +87,8 @@ struct Exchange {
             return std::array{u*norm,v*norm};
         };
         const double in=ease((t-span.start)/beat), out=ease((span.finish-t)/beat);
-        const double tone=ease(.5+(t-music)/(.55*beat));
+        const double width=carryBacking ? 1.5 : .55;
+        const double tone=ease(.5+(t-music)/(width*beat));
         const double low=ease(1.+(t-center+.002)/.024)*std::numbers::pi/2;
         const double pad=musicSupport<0. ? .09+.33*span.color : musicSupport;
         const auto kit=[&] {

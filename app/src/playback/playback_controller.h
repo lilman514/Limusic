@@ -288,7 +288,6 @@ signals:
   void videoSourceReady();
   void streamQualityChanged();
   void animatedArtworkUrlChanged();
-
 private:
   friend class PlaybackRecoveryTest;
   bool forwardRemote(const QString &action, const QVariantMap &args = {});
@@ -298,6 +297,7 @@ private:
   DjSession m_dj;
   int m_djSerial{0};
   void refillDjQueue();
+  void djQueueExtended(bool first);
   void requestMoreDjSongs(const QVariantMap &anchor);
   bool resumeDjRun();
   void addDjCandidates(const QVariantList &tracks);

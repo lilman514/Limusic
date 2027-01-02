@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-#include "playback/dj_beat_order.h"
+#include "playback/dj_audition_score.h"
 #include <QSet>
 
 void PlaybackRecoveryTest::djBeatOrder() {
@@ -82,6 +82,46 @@ void PlaybackRecoveryTest::djBeatOrder() {
   const QJsonArray strong{0, 2, 160, 12, true, 9, 12, .7, false, .94};
   QCOMPARE(djbeat::chain({0, 1}, {soft, strong}, {}, 1).order, QList<int>{1});
   QVERIFY(!djbeat::viable({0, 1, 160, 12, true, 9, 12, .7, false, 1.1}, {}, 2));
+  QJsonArray compact{0, 1, 140, 16, true, 12, 16, .73, true, .80, .23};
+  QJsonArray layered{0, 2, 140, 16, true, 11, 15, .73, true, .80, .76};
+  const QJsonArray onward{1, 3, 140, 16, true, 13, 17, .75, true, .80, .68};
+  QCOMPARE(djbeat::chain({0, 1, 2}, {compact, layered, onward}, {}, 2).order, QList<int>{1});
+  QJsonObject quick{{"earlyBeatmatch", true}, {"outgoingStart", 120.}, {"targetBpm", 140.},
+                    {"energyFit", .84}, {"levelError", .1}, {"bassError", .08}};
+  auto deep = QJsonObject{{"earlyBeatmatch", true}, {"outgoingStart", 120.}, {"targetBpm", 140.},
+               {"energyFit", .84}, {"stemMix", true}, {"separator", "umxhq"}, {"stemMs", 1250},
+               {"mixMethod", "live_remix"}, {"lockedRun", 5.}, {"lockedOverlap", 5.},
+               {"stemAffinity", .85}, {"drumsAt", 1.}, {"musicAt", 5.}, {"sharedBeats", 11}};
+  const auto verifiedRemix = djbeat::evidence(quick, deep);
+  QVERIFY(verifiedRemix > .8);
+  auto carry = deep;
+  carry.remove("drumsAt");
+  carry.remove("musicAt");
+  carry["mixMethod"] = "vocal_carry";
+  const auto supported = djbeat::evidence(quick, carry);
+  QVERIFY(supported > .5 && supported < verifiedRemix);
+  deep.insert("mixVeto", true);
+  QVERIFY(djbeat::evidence(quick, deep) < .5);
+  deep.insert("mixVeto", false);
+  deep.insert("lockedRun", .3);
+  const auto shortMix = djbeat::evidence(quick, deep);
+  QVERIFY(shortMix < .5);
+  deep.remove("stemMs");
+  QVERIFY(djbeat::evidence(quick, deep) < 0.);
+  const auto baseline = djbeat::quality(layered);
+  compact.append(verifiedRemix);
+  layered.append(shortMix);
+  QCOMPARE(djbeat::quality(layered), baseline);
+  QCOMPARE(djbeat::chain({0, 1}, {compact, layered}, {}, 1).order, QList<int>{0});
+  for (int i : {9, 10, 11}) {
+    auto malformed = compact;
+    malformed[i] = 1.01;
+    QVERIFY(!djbeat::viable(malformed, {}, 2));
+    malformed[i] = "1";
+    QVERIFY(!djbeat::viable(malformed, {}, 2));
+  }
+  compact[5] = 1.;
+  QCOMPARE(djbeat::chain({0, 1}, {compact, layered}, {}, 1).order, QList<int>{1});
   const QList<int> base{2, 1, 3, 0};
   QVERIFY(djbeat::chain(base, {}, {}, 4).order.isEmpty());
   const auto early = [](int a, int b, double left = 10.) {

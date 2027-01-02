@@ -102,6 +102,8 @@ private slots:
 
   void djPlaylistKeepsPlannedOrder();
   void djSessionQueue();
+  void djLookahead();
+  void djSearchRecordings();
   void djSessionBestMix();
   void djBeatOrder();
   void djSessionLibraryCheck();
@@ -463,6 +465,7 @@ private slots:
 #include "preview_mix_checks.h"
 #include "mix_refinement_checks.h"
 #include "dj_session_checks.h"
+#include "dj_lookahead_checks.h"
 #include "dj_rating_checks.h"
 #include "dj_beat_order_checks.h"
 

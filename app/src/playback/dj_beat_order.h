@@ -119,9 +119,13 @@ inline Result select(int size, const QJsonArray &pairs, int limit, int first = 0
   return paths.front().result;
 }
 inline bool viable(const QJsonArray &row, const QJsonArray &clocks, int size) {
-  if (row.size() < 7 || row.size() > 10) return false;
+  if (row.size() < 7 || row.size() > 12) return false;
+  for (int i = 10; i < row.size(); ++i) {
+    const double fit = row.at(i).toDouble(-1.);
+    if (!(fit >= 0. && fit <= 1.)) return false;
+  }
   if (row.size() >= 9 && (!row.at(8).isBool() || (row.at(8).toBool() && !row.at(4).toBool()))) return false;
-  if (row.size() == 10) {
+  if (row.size() >= 10) {
     const double energy = row.at(9).toDouble(-1.);
     if (!(energy >= 0. && energy <= 1.)) return false;
   }
@@ -148,8 +152,18 @@ inline double quality(const QJsonArray &row) {
   // percussion lead-in. An early exit still outweighs the bonus.
   const double groove = row.size() >= 9 && row.at(8).toBool() ? (row.at(3).toInt() >= 12 ? .26 : .18) : 0.;
   // Prefer sustained bass after the handoff over a small lead in exit time.
-  const double energy = row.size() == 10 ? .95 * (row.at(9).toDouble() - .5) : 0.;
-  return timing + drums + groove + energy + (row.at(4).toBool() ? .2 : 0.);
+  const double energy = row.size() >= 10 ? .95 * (row.at(9).toDouble() - .5) : 0.;
+  // Keep the same baseline for untested songs. A failed stem trial still
+  // leaves the original beatmatch available to play.
+  const double forecast = row.at(10).toDouble(.5) - .5;
+  const double bonus = 2.4 * std::max(0., row.at(11).toDouble() - .38);
+  const double layers = 1.65 * forecast + bonus;
+  return timing + drums + groove + energy + layers + (row.at(4).toBool() ? .2 : 0.);
+}
+
+inline double openingQuality(const QJsonArray &link, int candidates) {
+  return quality(link) - .35 * (link[1].toInt() - 1) / std::max(1, candidates)
+         - .025 * link[0].toInt();
 }
 
 // Preserve the opening pair. Compare complete running orders without the
@@ -161,7 +175,7 @@ inline void reviewSet(Result &path, const QueueHints &hints, const QJsonArray &p
   std::vector<std::vector<Link>> links(size, std::vector<Link>(size));
   for (const auto &item : pairs) {
     const auto row = item.toArray();
-    links[row.at(0).toInt()][row.at(1).toInt()] = {true, row.size() == 10 ? row.at(9).toDouble() : -1.};
+    links[row.at(0).toInt()][row.at(1).toInt()] = {true, row.size() >= 10 ? row.at(9).toDouble() : -1.};
   }
   struct Score {
     int matches = 0, measured = 0, weak = 0;
@@ -244,7 +258,7 @@ inline Result reorder(const QStringList &ids, const QJsonArray &pairs, const QJs
 
 // Only edges verified by the playback worker can extend the live queue.
 inline Result chain(const QList<int> &ranked, const QJsonArray &pairs, const QJsonArray &clocks, int limit) {
-  struct Link { int to; double score; };
+  struct Link { int to; double score; bool assessed; };
   struct Path { QList<int> order; double score; };
   const int size = int(ranked.size());
   std::vector<std::vector<Link>> edges(size + 1);
@@ -254,10 +268,10 @@ inline Result chain(const QList<int> &ranked, const QJsonArray &pairs, const QJs
     const int from = row.at(0).toInt(-1), to = row.at(1).toInt(-1);
     const int rank = ranked.indexOf(to - 1);
     if (rank < 0) continue;
-    edges[from].push_back({to, quality(row) - .35 * rank / size});
+    edges[from].push_back({to, quality(row) - .35 * rank / size, row.size() >= 11});
   }
   std::vector<Path> front{{{}, 0.}};
-  Path winner{{}, -1.};
+  Path winner{{}, -100.};
   for (int n = 0; n < limit; ++n) {
     std::vector<Path> candidates;
     for (const auto &path : front) {
@@ -266,7 +280,9 @@ inline Result chain(const QList<int> &ranked, const QJsonArray &pairs, const QJs
         if (path.order.contains(link.to - 1)) continue;
         auto route = path;
         route.order.append(link.to - 1);
-        route.score += 1. + link.score / (1 + .25 * n);
+        // A long chain of marginal joins must not crowd out a strong first pair.
+        route.score += link.assessed ? (n ? .35 * std::clamp(link.score / 2., 0., 1.) / n : link.score)
+                                    : 1. + link.score / (1 + .25 * n);
         if (route.score > winner.score) winner = route;
         candidates.push_back(std::move(route));
       }

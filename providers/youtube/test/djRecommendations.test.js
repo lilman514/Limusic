@@ -172,11 +172,37 @@ test('rounds rotate distinct source radios and respect opted-out Likes', async (
     const result = await djCandidates({ seed: anchors[0], anchors, discover: true, includeLikes: false, djRound },
       empty, async ({ videoId }) => { ids.push(videoId); return []; }, unexpected, unexpected);
     assert.deepEqual(result, []);
-    rounds.push(ids);
+    assert.equal(ids.filter(id => id === anchors[0].id).length, 1);
+    assert.ok(ids.length <= 3);
+    rounds.push(ids.slice(0, 2));
   }
   assert.deepEqual(rounds.map(r => r.length), [2, 2, 2]);
   assert.equal(new Set(rounds.slice(0, 2).flat()).size, 4);
   assert.deepEqual(new Set(rounds.flat()), new Set(anchors.map(t => t.id)));
+});
+
+test('every live refill probes the latest tail while retaining the source sound and radio budget', async () => {
+  const anchors = Array.from({ length: 5 }, (_, i) => track(200 + i, 'Song ' + i + ' (House Remix)', 'Artist ' + i));
+  let tail = fresh;
+  const seen = new Set([...anchors.map(t => t.id), tail.id]);
+  for (const djRound of [1, 2, 3, 4, 5]) {
+    const djBreadth = djRound - 1;
+    const match = track(250 + djRound, 'Bridge ' + djRound + ' (House Remix)', 'New ' + djRound);
+    const calls = [];
+    const rows = await djCandidates({ seed: tail, anchors, djRound, djBreadth, discover: true,
+      includeLikes: false, excludeIds: [...seen] }, empty, async ({ videoId }) => {
+      calls.push(videoId);
+      if (videoId === tail.id) return [tail, fresh, match, match, unrelated, cut];
+      return [fresh, favorite];
+    }, empty, empty);
+    assert.equal(calls.filter(id => id === tail.id).length, 1);
+    assert.ok(calls.some(id => anchors.some(t => t.id === id)));
+    assert.equal(new Set(calls).size, calls.length);
+    assert.ok(calls.length <= Math.min(5, 3 + djBreadth));
+    assert.deepEqual(rows.map(t => t.id), djRound === 1 ? [favorite.id, match.id] : [match.id]);
+    for (const t of rows) seen.add(t.id);
+    tail = match;
+  }
 });
 
 test('a matching favorite can lead to a new edit after previous picks fail, without relaxing filters', async () => {

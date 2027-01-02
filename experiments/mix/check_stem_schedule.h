@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 #include "dj_stagger.h"
+#include "dj_balance.h"
 
 namespace limusic::layers {
 template<class Require>
 void checkStemSchedule(Require require) {
     constexpr double center=4., beat=.5;
+    {
+        std::vector<Balance> gains(101,{1.,.75});
+        Audio x(2*rate), y=x;
+        x[rate]={0,.8f}; y[rate]={0,.7f};
+        reserveHeadroom(gains,x,y,.5,1.5,[](double){return 1.;});
+        require(gains[50].a==.93 && gains[50].b==.75*gains[50].a,"shared stereo headroom");
+        require(gains[25].a==1. && gains[75].b==.75 && gains[49].a<1. && gains[51].a<1.,
+                "headroom anticipates a peak and returns to unity");
+        for (int i=1;i<101;++i) require(std::abs(gains[i].a-gains[i-1].a)<.031,"abrupt headroom change");
+    }
     Blend plan;
     plan.duration=plan.leftSpan=plan.rightSpan=8.;
     plan.bpm=120.; plan.beats=16; plan.bassSwap=center; plan.swap=true;
@@ -45,6 +56,18 @@ void checkStemSchedule(Require require) {
 
     prepare(0.,8.);
     const auto flat=longest();
+    const auto variants=backingOptions(propose());
+    int supported=0;
+    for (const auto &v:variants) {
+        if (!v.swap.carryBacking) continue;
+        ++supported;
+        const auto g=v.swap.curve(v.span,center-.5*beat,center,beat,0.,1.,0.,true);
+        require(std::min(g.left.tone,g.right.tone)>.45,"missing second backing");
+        require(g.left.bass>.99 && g.right.bass==0. && g.left.lead>.99 && g.right.lead==0.,
+                "backing move changed a lead or bass gate");
+        require(std::min(g.left.rhythm,g.right.rhythm)==0.,"backing move doubled the kit");
+    }
+    require(supported==2 && backingOptions({}).empty(),"unbounded backing variants");
     require(flat.drums==.5 && flat.music==7.5,"moved gates without evidence");
     prepare(2.,8.);
     const auto kit=longest();

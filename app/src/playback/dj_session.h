@@ -22,12 +22,29 @@ struct DjSession {
   QSet<QString> seen;
   int request{0};
   QString mixAnchor, status, retriedPair;
+  struct ScanSettings {
+    QString quality;
+    int intensity{};
+    bool matches(const QString &q, int i) const { return quality == q && intensity == i; }
+  } scanSettings;
+  struct Contender {
+    QVariantMap song;
+    QString anchor;
+    ScanSettings settings;
+    double score{};
+  } contender;
+  bool backgroundRetry{false};
   QVariantList standby;
   QSet<QString> rejected;
   int round{0}, retry{0}, misses{0}, breadth{0}, anchorFailures{0};
   QSet<QString> checked;
   QVariantList reserve;
   bool waitingForEnd{false};
+
+  void recycleContender() {
+    if (!contender.song.isEmpty()) pool.prepend(contender.song);
+    contender = {};
+  }
 
   int sampleSize() const {
     constexpr int sizes[]{8, 12, 18, 26, 34};

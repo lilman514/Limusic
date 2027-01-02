@@ -122,8 +122,8 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
     Audio drumsA(left.size()), drumsB(left.size()), output(left.size()), best(left.size());
     structure::Faders faders;
     int compact = -1;
-    const auto alternatives=staggered(left,right,kitA,kitB,first,second,a,b,pair,p,
-                                      std::max(guard,lock),bedEnd,center,beat,lock,cue,report,friction,common);
+    const auto alternatives=backingOptions(staggered(left,right,kitA,kitB,first,second,a,b,pair,p,
+                                      std::max(guard,lock),bedEnd,center,beat,lock,cue,report,friction,common));
     constexpr int standard = int(std::size(treatments));
     const auto phrases=phraseStages(alternatives,left,right,kitA,kitB,first,second,a,b,pair,p,
                                      std::max(guard,lock),bedEnd,center,beat,lock,cue,report,friction);
@@ -180,7 +180,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
         remix.kind=method.arrangement;
         if (stage) {
             exchange=stage->swap;
-            if (pass<solo && std::any_of(report.trials.begin(),report.trials.end(),[&](const MixTrial &t) {
+            if (pass<solo && !exchange.carryBacking && std::any_of(report.trials.begin(),report.trials.end(),[&](const MixTrial &t) {
                 return t.beats==method.beats && std::string_view(t.method)==method.name &&
                     std::abs(t.drumsAt-exchange.drums)<.001 && std::abs(t.musicAt-exchange.music)<.001;
             })) continue;
@@ -343,7 +343,6 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
         constexpr int step = rate / 50;
         const double focus = report.fineTune && method.separated() ? .76+.56*explore : 1.;
         std::vector<Balance> gains(1);
-        // Leave the first kick room on a full-phrase bridge.
         const bool fullKit=method.method==Method::Bridge && method.beats>16;
         for (int i = step; i < int(left.size())+step; i += step) {
             const double t=double(i)/rate;
@@ -365,6 +364,8 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
             const double hold = ease(1.+(offset+.002)/attack) * ease(1.-(offset-beat)/release);
             return std::lerp(1.,trim,hold);
         };
+        if (stage && basicExchange)
+            reserveHeadroom(gains,drumsA,drumsB,sustain.start,sustain.finish,[&](double t){return correction(t-center);});
         next = curve(0.);
         for (int base = 0; base < int(left.size()); base += step) {
             const auto last = next;
@@ -414,8 +415,7 @@ void mix(Audio &left, Audio &right, Parts &first, Parts &second, bool ai,
         trial.shared = together.run(beat);
         trial.locked = together.total*.1;
         trial.lockedRun = together.longest*.1;
-        // With separated lead stems we can compare the actual supporting
-        // parts. A DSP-only bed may also contain the other singer.
+        // Compare audible parts only when the backing is isolated.
         if (ai || method.sustained())
             trial.score = std::round((trial.score-audibleCredit(trial,beat))*1000.)/1000.;
         if (method.sustained()) {

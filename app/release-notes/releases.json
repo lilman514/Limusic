@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.2.3",
+    "date": "2027-01-02",
+    "title": "Auto Mix keeps looking ahead",
+    "sections": [
+      {
+        "title": "Generated sets",
+        "items": [
+          "Auto Mix compares vocal space, harmony and sustained beats before choosing the next song. With local AI stems installed it can try the strongest transitions before queueing them.",
+          "The search continues as you listen, following the last song in the queue while keeping your original selections and filters."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.2.2",
     "date": "2026-12-30",
     "title": "Refreshing the taskbar artwork",

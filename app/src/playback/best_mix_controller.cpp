@@ -107,6 +107,9 @@ void BestMixController::cancel() {
   ++m_revision;
   const bool notify = std::exchange(m_busy, false);
   if (m_scanning) closeWorker();
+  m_finalists.clear();
+  m_partial = {};
+  m_partialIds.clear();
   abandonDownloads();
   if (notify) emit changed();
 }
@@ -116,6 +119,7 @@ void BestMixController::resetSession() {
   closeWorker();
   m_pairs = {};
   m_clocks = {};
+  m_durations = {};
   m_measured.clear();
   m_deferred.clear();
   m_files.clear();
@@ -143,11 +147,13 @@ void BestMixController::orderQueue(const QVariantList &queue, const QVariantMap 
 
 void BestMixController::start(const QVariantList &queue, const QVariantMap &current, int limit,
                               Source source, const QHash<QString, QString> &files, int intensity,
-                              const QString &quality, bool orderQueue) {
+                              const QString &quality, bool orderQueue, Search search) {
   cancel();
   m_snapshot = queue.mid(0, limit > 0 ? std::min(limit, 50) : 50);
   m_current = current;
   m_fullQueue = orderQueue;
+  m_search = search;
+  m_enough = false;
   m_orderQueue = orderQueue && intensity >= 0 && !isAppleTrack(current);
   m_intensity = intensity < 0 ? 50 : std::min(intensity, 100);
   m_quality = quality == "saver" || quality == "normal" ? quality : QStringLiteral("high");
@@ -155,6 +161,7 @@ void BestMixController::start(const QVariantList &queue, const QVariantMap &curr
   m_submitted.clear();
   m_pairs = {};
   m_clocks = {};
+  m_durations = {};
   m_measured.clear();
   m_deferred.clear();
   m_tempos.clear();
@@ -197,7 +204,7 @@ void BestMixController::start(const QVariantList &queue, const QVariantMap &curr
 }
 
 void BestMixController::pump() {
-  if (!m_busy) return;
+  if (!m_busy || auditioning()) return;
   while (m_active.size() < 6 && !m_pending.isEmpty()) {
     auto *job = new Job(m_pending.takeFirst(), this);
     m_active.append(job);
@@ -210,6 +217,8 @@ void BestMixController::pump() {
     });
   }
   if (m_scanning) return;
+  if (!m_partial.isEmpty() && !downloading() && m_files.size() == m_submitted.size())
+    return finishSearch();
   // Live sets can start with a verified opening while the remaining songs are still resolving.
   if (downloading() && (m_fullQueue || !m_files.contains(anchorId()) ||
                         m_files.size() < m_submitted.size() + 4)) return;

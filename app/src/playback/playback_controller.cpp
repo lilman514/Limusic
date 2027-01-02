@@ -76,6 +76,10 @@ PlaybackController::PlaybackController(YouTubeProvider *provider,
   connect(&m_adaptiveMix, &AdaptiveMixController::changed, this, &PlaybackController::stateChanged);
   connect(&m_adaptiveMix, &AdaptiveMixController::changed, this, &PlaybackController::verifyDjHead, Qt::QueuedConnection);
   connect(&m_bestMix, &BestMixController::changed, this, [this] {
+    if (djSessionActive() && !m_dj.frozen && m_bestMix.auditioning() && !m_dj.mixAnchor.isEmpty()) {
+      m_dj.status = tr("%1 up next · Comparing stem mixes").arg(m_queue.size());
+      emit djSessionChanged();
+    }
     if (djSessionActive() && !m_dj.frozen && !m_bestMix.busy() && !m_dj.mixAnchor.isEmpty())
       acceptDjOrder(m_bestMix.snapshot(), {}, {});
   }, Qt::QueuedConnection);

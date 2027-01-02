@@ -118,6 +118,36 @@ inline void smoothLeadBalance(std::vector<Balance> &gains,double start,double fi
     for (int i=last;i>=first;--i) limit(i,i+1);
 }
 
+// Anticipate peaks in the combined stems. Apply the same small trim to
+// both decks so a loud hit cannot change their relative balance.
+template<class Correction>
+inline void reserveHeadroom(std::vector<Balance> &gains, const Audio &a, const Audio &b,
+                            double start, double finish, Correction correction) {
+    constexpr int step=rate/50;
+    std::vector<double> scale(gains.size(),1.);
+    const int end=std::min(int(std::min(a.size(),b.size())),int(finish*rate));
+    for (int i=std::max(0,int(start*rate)); i<end; i+=2) {
+        const int j=i/step;
+        const double t=double(i%step)/step;
+        const double x=std::lerp(gains[j].a,gains[j+1].a,t);
+        const double y=std::lerp(gains[j].b,gains[j+1].b,t);
+        const double peak=std::max(std::abs(x*a[i].left+y*b[i].left),
+                                   std::abs(x*a[i].right+y*b[i].right))*correction(double(i)/rate);
+        if (peak<=.96) continue;
+        const double ratio=std::max(.93,.96/peak);
+        scale[j]=std::min(scale[j],ratio);
+        scale[j+1]=std::min(scale[j+1],ratio);
+    }
+    for (int i=1;i<int(scale.size());++i) scale[i]=std::min(scale[i],scale[i-1]+.018);
+    for (int i=int(scale.size())-2;i>=0;--i) scale[i]=std::min(scale[i],scale[i+1]+.03);
+    for (int i=0;i<int(scale.size());++i) {
+        const double t=i*.02;
+        const double factor=std::lerp(1.,scale[i],ease(std::min(t-start,finish-t)/.15));
+        gains[i].a*=factor;
+        gains[i].b*=factor;
+    }
+}
+
 // Match the first beat after separation. Measure the actual sum so that
 // cancellation and leftover parts from the other deck count toward the trim.
 inline double beatTrim(const Audio &a, const Audio &b, const std::vector<Balance> &gains,

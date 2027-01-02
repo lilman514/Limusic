@@ -440,7 +440,7 @@ Popup {
                 || (root.livePage ? OrchardPlayback.djSearchStatus || qsTr("Looking for an early beatmatch…")
                 : root.offline ? qsTr("Connect to play YouTube Music tracks.")
                 : !root.canPlay ? qsTr("Start a set on this device once the current transition finishes.")
-                : root.reviewing && root.ready ? qsTr("Auto Mix will add more verified early beatmatches as you listen.")
+                : root.reviewing && root.ready ? qsTr("Auto Mix compares stem mixes and adds verified early beatmatches as you listen.")
                 : root.reviewing ? qsTr("Up Next will start empty. Auto Mix will keep searching and may download audio. The first song may play through.") : "")
         }
         RowLayout {

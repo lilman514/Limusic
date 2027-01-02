@@ -62,7 +62,9 @@ struct LibraryActions::DjScan final : QObject {
         files.insert(row.value("id").toString(), path);
     }
     deadline.start(offset() ? 14000 : 22000);
-    mix.start(batch, first, 0, BestMixController::Source::Library, files, intensity, quality);
+    const auto mode = first.value("djSingleSong").toBool() ? BestMixController::Search::Preview
+                                                           : BestMixController::Search::Collection;
+    mix.start(batch, first, 0, BestMixController::Source::Library, files, intensity, quality, false, mode);
   }
 };
 
@@ -189,6 +191,12 @@ void LibraryActions::analyzeDjPreview(QVariantList rows) {
   m_mixQuality = m_playback->youtubeQuality();
   connect(&scan->mix, &BestMixController::changed, scan, [this, scan] {
     if (m_djScan != scan || !scan->mix.busy()) return;
+    if (scan->mix.auditioning()) {
+      scan->deadline.stop();
+      m_mixStatus = tr("Comparing the best transitions with local AI stems…");
+      emit mixChanged();
+      return;
+    }
     m_mixStatus = (scan->offset()
         ? tr("Widening the search · %1 of %2 tracks processed. This may download audio.")
         : tr("Auto Mix is checking the opening transition · %1 of %2 tracks processed. This may download audio."))
@@ -197,7 +205,9 @@ void LibraryActions::analyzeDjPreview(QVariantList rows) {
   });
   scan->deadline.setSingleShot(true);
   connect(&scan->deadline, &QTimer::timeout, scan, [this, scan] {
-    if (m_djScan == scan && scan->mix.busy()) publishDjPreview(scan->rows);
+    if (m_djScan != scan || !scan->mix.busy()) return;
+    scan->mix.finishSearch();
+    if (m_djScan == scan && !scan->mix.busy()) publishDjPreview(scan->rows);
   });
   connect(&scan->mix, &BestMixController::orderReady, scan, [this, scan] {
     if (m_djScan != scan || scan->mix.busy()) return;
@@ -258,7 +268,7 @@ void LibraryActions::publishDjPreview(QVariantList rows, const QString &error) {
     int opener = 0;
     const auto context = rows.constFirst().toMap();
     if (m_mixSeedId.isEmpty() && !context.value("djSingleSong").toBool()) {
-      double best = -1.;
+      double best = -100.;
       for (const auto &item : pairs) {
         const auto edge = item.toArray();
         const int from = edge.at(0).toInt();
@@ -266,7 +276,7 @@ void LibraryActions::publishDjPreview(QVariantList rows, const QString &error) {
         if (song.value("djSource") != context.value("djSource")) continue;
         const auto next = clocks.at(edge.at(1).toInt()).toArray();
         if (next.at(1).toDouble() <= 0 || next.at(3).toDouble() < .61) continue;
-        const double score = std::min(14., edge.at(5).toDouble()) + .2 * edge.at(6).toDouble() - .1 * from;
+        const double score = djbeat::openingQuality(edge, int(rows.size()) - 1);
         if (score > best) { opener = from; best = score; }
       }
     }
@@ -281,7 +291,8 @@ void LibraryActions::publishDjPreview(QVariantList rows, const QString &error) {
       else if (edge.at(0).toInt() == 0) continue;
       directed.append(edge);
     }
-    const auto chain = djbeat::chain(ranked, directed, clocks, qMin(8, m_mixTarget - 1));
+    // Keep the opening short so the next decisions can compare fresh songs while this set plays.
+    const auto chain = djbeat::chain(ranked, directed, clocks, qMin(2, m_mixTarget - 1));
     m_mixReady = chain.order.size();
     QList<int> order{opener};
     for (int index : chain.order) order.append(index + 1);

@@ -60,6 +60,9 @@ public:
   QVariantMap tempos() const { return m_tempos; }
   QVariantList snapshot() const { return m_snapshot; }
   enum class Source { Library, LocalOnly };
+  enum class Search { Quick, Preview, Collection, Buffered };
+  bool auditioning() const { return !m_finalists.isEmpty(); }
+  void finishSearch();
   QString anchorId() const { return m_current.value("id").toString(); }
   bool djOrdering() const { return m_orderQueue; }
   bool djMeasured(int index) const { return m_measured.contains(index); }
@@ -74,7 +77,8 @@ public:
                   int intensity, const QString &quality);
   void start(const QVariantList &queue, const QVariantMap &current, int limit = 0,
              Source source = Source::Library, const QHash<QString, QString> &files = {},
-             int intensity = -1, const QString &quality = {}, bool orderQueue = false);
+             int intensity = -1, const QString &quality = {}, bool orderQueue = false,
+             Search search = Search::Quick);
   void resetSession();
   void cancel();
 signals:
@@ -91,6 +95,11 @@ private:
   QString cachePath(const QString &id) const;
   void trimCache() const;
   void scan();
+  void send(const QJsonObject &request);
+  void compareFinalists();
+  void nextAudition();
+  void assess(const QJsonObject &result);
+  void publishSearch();
   void readResult();
   void closeWorker();
   void receive(const QJsonObject &batch);
@@ -111,7 +120,17 @@ private:
   QByteArray m_output;
   QSet<int> m_measured;
   QSet<QString> m_submitted, m_waiting;
-  QJsonArray m_pairs, m_clocks;
+  QJsonArray m_pairs, m_clocks, m_durations;
+  Search m_search{Search::Quick};
+  struct Finalist {
+    int index;
+    QJsonObject quick, accepted;
+    bool alternate{false};
+  };
+  QList<Finalist> m_finalists;
+  QJsonObject m_partial;
+  QSet<QString> m_partialIds;
+  bool m_enough{false};
   QVariantList m_snapshot, m_deferred;
   QVariantMap m_current, m_tempos;
   QString m_cacheDir;
