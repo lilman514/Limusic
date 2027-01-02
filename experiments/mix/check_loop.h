@@ -2,6 +2,8 @@
 #pragma once
 #include "dj_fit.h"
 #include "dj_loop.h"
+#include "check_loop_vocal.h"
+#include "check_loop_bus.h"
 #include "check_structure.h"
 #include "check_landing.h"
 
@@ -168,7 +170,7 @@ inline bool checkLoopClock() {
 }
 
 inline bool checkLoop() {
-    if (!checkLoopClock()) return false;
+    if (!checkLoopBus() || !checkLoopVocal() || !checkLoopClock()) return false;
     if (!checkDonors() || !checkStructure() || !checkLanding()) return false;
     using namespace limusic;
     namespace loop=limusic::layers::loop;

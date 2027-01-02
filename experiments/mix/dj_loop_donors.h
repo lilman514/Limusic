@@ -40,7 +40,7 @@ struct Donors {
     Window kit,music;
     int options=0;
     double gain=0.;
-    bool safeBase=true;
+    bool safeBase=true, solo=false;
 };
 
 // A gap can hide a usable phrase just before the last few bars.

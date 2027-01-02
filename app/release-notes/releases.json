@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.2.5",
+    "date": "2027-01-02",
+    "title": "Keeping the groove through a loop",
+    "sections": [
+      {
+        "title": "Auto Mix",
+        "items": [
+          "Auto Mix can carry a quieter riff over the next song’s kick and compare different drum and backing combinations.",
+          "Loop checks follow the selected entry point. Vocal timing uses the available recording to distinguish a real breath from the end of an analysis window.",
+          "A loop still needs sustained overlap, intact vocals and a better score than the current transition."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.2.4",
     "date": "2027-01-02",
     "title": "More room for vocals in Auto Mix",

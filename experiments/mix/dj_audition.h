@@ -96,8 +96,9 @@ inline Search select(Blend &p, const QJsonObject &req, const Edge &a, const Edge
     }
     if (loop && p.swap && p.beats>=8) {
         int source=0;
-        if (pass>9) {
-            const int step=pass/3-2;
+        // Reuse the winning entry while exploring its first loop lengths.
+        if (pass>9 || (best>=2 && best<pass)) {
+            const int step=pass>9 ? pass/3-2 : best;
             auto next=candidate(step);
             if (next.beats && next.start>earliest && next.swap) { p=next; source=step; }
         }
