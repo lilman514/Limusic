@@ -163,6 +163,14 @@ void PlaybackController::scheduleTrackEnd(QMediaPlayer *source) {
     }
     if (source != m_player)
       return;
+    if (m_dj.requireStems && !m_queue.isEmpty()) {
+      // A late decoder or a seek can miss the prepared cue. Never turn it into a hard cut.
+      m_waitingForAutoplay = false;
+      m_dj.status = tr("Mix point missed · Use Next to continue");
+      emit djSessionChanged();
+      updateSystemMedia();
+      return;
+    }
     if (m_repeatMode == "one" && !m_track.isEmpty())
       startTrack(m_track);
     else if (canGoNext() || (djSessionActive() && !m_dj.frozen))

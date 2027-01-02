@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include "playback/dj_prepared.h"
 #include <QHash>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -47,6 +48,7 @@ class LibraryActions final : public QObject {
   Q_PROPERTY(QString targetsError READ targetsError NOTIFY targetsChanged)
   Q_PROPERTY(bool saving READ saving NOTIFY targetsChanged)
   Q_PROPERTY(QVariantList mixPreview READ mixPreview NOTIFY mixChanged)
+  Q_PROPERTY(bool mixStems READ mixStems NOTIFY mixChanged)
   Q_PROPERTY(int mixReady READ mixReady NOTIFY mixChanged)
   Q_PROPERTY(QString mixStatus READ mixStatus NOTIFY mixChanged)
   Q_PROPERTY(bool mixBusy READ mixBusy NOTIFY mixChanged)
@@ -75,6 +77,7 @@ public:
   // A new playlist on the catalog service with nothing in it yet.
   Q_INVOKABLE void createEmptyPlaylist(const QString &title);
   QVariantList mixPreview() const { return m_mixPreview; }
+  bool mixStems() const { return m_mixSelection.requireStems; }
   int mixReady() const { return m_mixReady; }
   Q_INVOKABLE bool startDjPreview();
   QString mixStatus() const { return m_mixStatus; }
@@ -106,6 +109,7 @@ signals:
 private:
   struct DjScan;
   DjScan *m_djScan{nullptr};
+  djbeat::Selection m_mixSelection;
   int m_mixTarget{40}, m_mixReady{0}, m_mixIntensity{-1};
   QString m_mixQuality;
   bool m_mixDiscover{false};

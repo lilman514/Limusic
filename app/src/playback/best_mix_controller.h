@@ -20,6 +20,7 @@
 // Modified for Limusic's DJ queue on 2026-12-29.
 #pragma once
 
+#include "dj_prepared.h"
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -70,6 +71,9 @@ public:
   bool djAnchorMeasured() const { return djMeasured(0); }
   const QJsonArray &djClocks() const { return m_clocks; }
   const QJsonArray &djPairs() const { return m_pairs; }
+  const djbeat::Plans &djPlans() const { return m_plans; }
+  QSet<QString> djTried() const { return m_tried; }
+  void setDjSkipped(const QSet<QString> &keys) { m_nextSkipped = keys; }
   QVariantList djDeferred() const { return m_deferred; }
   QString cachedAudio(const QString &id) const;
   void setAppleMusic(AppleMusic *account, CatalogSource *source);
@@ -99,7 +103,8 @@ private:
   void send(const QJsonObject &request);
   void compareFinalists();
   void nextAudition();
-  void assess(const QJsonObject &result);
+  QString djId(int index) const;
+  void assess(const QJsonObject &result, const QByteArray &pcm);
   void publishSearch();
   void readResult();
   void closeWorker();
@@ -119,6 +124,8 @@ private:
   QHash<QString, QString> m_files;
   QPointer<QProcess> m_worker;
   QByteArray m_output;
+  QJsonObject m_response;
+  qint64 m_payloadBytes{-1};
   QSet<int> m_measured;
   QSet<QString> m_submitted, m_waiting;
   QJsonArray m_pairs, m_clocks, m_durations;
@@ -129,6 +136,8 @@ private:
     int round{0};
   };
   QList<Finalist> m_finalists;
+  djbeat::Plans m_plans;
+  QSet<QString> m_tried, m_skipped, m_nextSkipped;
   QJsonObject m_partial;
   QSet<QString> m_partialIds;
   bool m_enough{false};

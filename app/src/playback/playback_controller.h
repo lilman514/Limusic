@@ -144,7 +144,7 @@ public:
   QVariantMap djSessionTransition() const { return m_dj.transition; }
   Q_INVOKABLE bool startDjSession(const QVariantList &tracks, bool discover, bool frozen = false);
   bool startPreparedDjSession(const QVariantList &tracks, bool discover, bool frozen, int verified,
-                              const QSet<QString> &previewed = {});
+                              const QSet<QString> &previewed = {}, const djbeat::Selection &selection = {});
   Q_INVOKABLE void stopDjSession();
   Q_INVOKABLE void acceptDjCandidates(int requestId, const QVariantList &tracks);
   Q_INVOKABLE void rateDjTransition(int vote);

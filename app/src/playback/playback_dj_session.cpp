@@ -3,6 +3,7 @@
 #include "auth/auth_manager.h"
 #include "autoplay_select.h"
 #include "dj_identity.h"
+#include "dj_audition_score.h"
 #include "dj_ratings.h"
 #include "playback_helpers.h"
 #include "providers/youtube/youtube_provider.h"
@@ -345,11 +346,13 @@ QVariantList PlaybackController::djSessionTracks() const {
 }
 
 bool PlaybackController::startDjSession(const QVariantList &tracks, bool discover, bool frozen) {
-  return startPreparedDjSession(tracks, discover, frozen, 0);
+  djbeat::Selection selection;
+  selection.requireStems = !frozen && djbeat::canSeparate();
+  return startPreparedDjSession(tracks, discover, frozen, 0, {}, selection);
 }
 
 bool PlaybackController::startPreparedDjSession(const QVariantList &tracks, bool discover, bool frozen, int verified,
-                                                const QSet<QString> &previewed) {
+                                                const QSet<QString> &previewed, const djbeat::Selection &selection) {
   if (remoteActive() || m_auth->accountSwitching() || m_crossfadeActive || m_blend.active || tracks.isEmpty())
     return false;
   const auto origin = tracks.constFirst().toMap();
@@ -384,8 +387,19 @@ bool PlaybackController::startPreparedDjSession(const QVariantList &tracks, bool
   if (single && idOf(first) != idOf(origin)) return false;
   // Only the library can supply a measured prefix. Filtering must never splice two unrelated edges.
   if (verified < 0 || verified > valid.size() || (verified && (frozen || idOf(first) != idOf(origin)))) return false;
+  djbeat::Plans accepted;
   for (int i = 0; i < verified; ++i) {
     const auto next = valid.at(i).toMap();
+    if (selection.requireStems) {
+      const auto from = i ? valid.at(i - 1).toMap() : first;
+      const auto key = pairKey(from, next);
+      const auto plan = selection.plans.constFind(key);
+      if (plan == selection.plans.cend() || plan->from != idOf(from) || plan->to != idOf(next) ||
+          plan->quality != youtubeQuality() || plan->intensity != m_adaptiveMix.intensity() ||
+          !djbeat::confirmedStem(plan->header) || !djbeat::validRender(plan->header, plan->pcm, plan->outgoingDuration, plan->incomingDuration))
+        return false;
+      accepted.insert(key, *plan);
+    }
     if (idOf(next) != idOf(tracks.at(i + 1).toMap()) ||
         autoplay::isSameSong(i ? valid.at(i - 1).toMap() : first, next)) return false;
   }
@@ -401,6 +415,11 @@ bool PlaybackController::startPreparedDjSession(const QVariantList &tracks, bool
     m_dj.discover = discover && !frozen;
     m_dj.frozen = frozen;
     if (!frozen) {
+      m_dj.requireStems = selection.requireStems;
+      m_dj.prepared = std::move(accepted);
+      const auto tail = verified ? valid.at(verified - 1).toMap() : first;
+      for (const auto &key : selection.tried)
+        if (key.startsWith(idOf(tail) + '\n')) m_dj.stemTried.insert(key);
       m_dj.refillContext = {
           {"djAnchors", sanitizeTrackList(origin.value("djAnchors").toList(), 5)},
           {"djSingleSong", single}, {"djGenres", origin.value("djGenres").toStringList().mid(0, 3)}};
@@ -428,7 +447,11 @@ bool PlaybackController::startPreparedDjSession(const QVariantList &tracks, bool
       }
       m_dj.status = verified ? tr("%1 verified up next · Looking for more").arg(verified)
                              : tr("Checking candidates for early beatmatches…");
-      qInfo() << "Playback: DJ session started | verified up next" << verified << "| pool" << m_dj.pool.size();
+      if (m_dj.requireStems)
+        m_dj.status = verified ? tr("%1 stem mix ready · Looking for more").arg(verified)
+                               : tr("Checking songs for a stem mix…");
+      qInfo() << "Playback: DJ session started | prepared stem mixes" << m_dj.prepared.size()
+              << "| verified up next" << verified << "| pool" << m_dj.pool.size();
     }
     m_dj.savedShuffle = std::exchange(m_shuffleEnabled, false);
     m_dj.savedRepeat = std::exchange(m_repeatMode, QStringLiteral("off"));

@@ -2,6 +2,7 @@
 #include "adaptive_mix_controller.h"
 #include "adaptive_mix_diagram.h"
 #include "mix_comparison.h"
+#include "../dj_audition_score.h"
 #include "../../lyrics/dj_wordplay.h"
 #include <QDebug>
 
@@ -92,6 +93,8 @@ bool AdaptiveMixController::prefer(const QJsonObject &candidate) {
   if (candidate.value("refinePass").toInt(-1) != m_attempt ||
       readMixDiagram(candidate, candidate.value("duration").toDouble(), m_incomingDuration).isEmpty())
     reason = QStringLiteral("invalid comparison");
+  else if (m_preparedStem && !djbeat::confirmedStem(candidate))
+    reason = QStringLiteral("keep verified stem mix");
   else
     reason = mixcomparison::rejection(m_best, candidate, m_position(), m_auditions.checking());
   qInfo() << "AdaptiveMix: candidate" << m_attempt << candidate.value("mixMethod").toString()
@@ -119,8 +122,9 @@ bool AdaptiveMixController::prefer(const QJsonObject &candidate) {
 
 void AdaptiveMixController::accept(const QJsonObject &header) {
   m_best = header;
-  m_auditions.accepted(header);
-  m_selectedPass = m_attempt;
+  // A timing retry needs the exact preceding request in this worker.
+  if (m_comparing) m_auditions.accepted(header);
+  m_selectedPass = header["refinePass"].toInt(m_attempt);
   qInfo() << "AdaptiveMix: selected pass" << m_selectedPass << "| merit" << mixcomparison::merit(header);
   scheduleComparison();
 }

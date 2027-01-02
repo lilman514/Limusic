@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "dj_prepared.h"
 #include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
 
 class AuthManager;
 
-// Candidate rows are metadata only. The player prepares just the committed queue head.
 struct DjSession {
   bool active{false};
   bool discover{false};
   bool frozen{false};
+  bool requireStems{false};
+  djbeat::Plans prepared;
+  QSet<QString> stemTried, stemPending;
   bool savedShuffle{false};
   QString savedRepeat;
   QString settingsGroup;
@@ -33,6 +36,7 @@ struct DjSession {
     ScanSettings settings;
     double score{};
     bool remix{}, comparing{};
+    djbeat::Prepared plan;
   } contender;
   bool backgroundRetry{false};
   QVariantList standby;
@@ -41,6 +45,11 @@ struct DjSession {
   QSet<QString> checked;
   QVariantList reserve;
   bool waitingForEnd{false};
+
+  void clearTrials() {
+    stemTried.clear();
+    stemPending.clear();
+  }
 
   void recycleContender() {
     if (!contender.song.isEmpty()) pool.prepend(contender.song);

@@ -23,6 +23,7 @@
 #include "dj_set_store.h"
 #include "playback/adaptive_mix/adaptive_mix_worker.h"
 #include "playback/dj_beat_order.h"
+#include "playback/dj_audition_score.h"
 #include "playback/autoplay_select.h"
 #include "playback/best_mix_controller.h"
 #include "playback/playback_controller.h"
@@ -47,7 +48,8 @@ struct LibraryActions::DjScan final : QObject {
   QSet<int> firstMeasured;
   QTimer deadline;
   static constexpr int initial = 20;
-  int offset() const { return firstMeasured.isEmpty() ? 0 : initial; }
+  int skip = 0;
+  int offset() const { return skip; }
 
   void start(PlaybackController *playback, int intensity, const QString &quality) {
     const auto batch = rows.mid(1 + offset(), offset() ? 18 : initial);
@@ -61,7 +63,7 @@ struct LibraryActions::DjScan final : QObject {
           !QDir::fromNativeSeparators(path).startsWith("//") && QUrl::fromLocalFile(path).host().isEmpty())
         files.insert(row.value("id").toString(), path);
     }
-    deadline.start(offset() ? 14000 : 22000);
+    deadline.start(22000);
     const auto mode = first.value("djSingleSong").toBool() ? BestMixController::Search::Preview
                                                            : BestMixController::Search::Collection;
     mix.start(batch, first, 0, BestMixController::Source::Library, files, intensity, quality, false, mode);
@@ -79,6 +81,7 @@ void LibraryActions::cancelMix() {
   m_mixRequest = 0;
   stopDjScan();
   m_mixSeedId.clear();
+  m_mixSelection = {};
   m_mixPreview.clear();
   m_mixReady = 0;
   m_mixIntensity = -1;
@@ -98,6 +101,7 @@ void LibraryActions::resetDjRequests() {
 void LibraryActions::previewMix(const QVariantList &tracks, const QStringList &genres,
                                 int limit, bool discover, bool singleSong) {
   cancelMix();
+  m_mixSelection.requireStems = djbeat::canSeparate();
   if (singleSong && tracks.size() == 1)
     m_mixSeedId = tracks.constFirst().toMap().value("id").toString();
   if (appleMode() || !m_auth->isSignedIn() || m_auth->accountSwitching()) {
@@ -232,6 +236,10 @@ void LibraryActions::publishDjPreview(QVariantList rows, const QString &error) {
     const auto &mix = m_djScan->mix;
     measured = m_djScan->firstMeasured;
     if (!mix.busy()) {
+      if (mixStems()) {
+        m_mixSelection.tried.unite(mix.djTried());
+        m_mixSelection.plans = mix.djPlans();
+      }
       // Both batches use slot zero for the seed. Keep all other indices in preview order.
       const int offset = m_djScan->offset();
       clocks = mix.djClocks();
@@ -250,13 +258,23 @@ void LibraryActions::publishDjPreview(QVariantList rows, const QString &error) {
         if (!measured.contains(from) || !measured.contains(to) ||
             !djbeat::viable(edge, clocks, int(rows.size()) - 1) ||
             autoplay::isSameSong(rows.at(from).toMap(), rows.at(to).toMap())) continue;
+        if (mixStems()) {
+          const auto key = djbeat::planKey(rows.at(from).toMap().value("id").toString(),
+                                           rows.at(to).toMap().value("id").toString());
+          if (!djbeat::provenRemix(edge) || !m_mixSelection.plans.contains(key)) continue;
+        }
         pairs.append(edge);
         if (!from) opening = true;
       }
-      if (!offset && !opening && !m_mixSeedId.isEmpty() && rows.size() > DjScan::initial + 1 &&
-          rows.first().toMap().value("id").toString() == m_mixSeedId && !m_playback->offlineMode() &&
-          measured.contains(0) && clocks.at(0).toArray().at(1).toDouble() > 0) {
+      const bool single = !m_mixSeedId.isEmpty();
+      const bool tryMore = single
+          ? !opening && rows.first().toMap().value("id").toString() == m_mixSeedId &&
+              measured.contains(0) && clocks.at(0).toArray().at(1).toDouble() > 0
+          : mixStems() && pairs.isEmpty();
+      if (!offset && tryMore && rows.size() > DjScan::initial + 1 && !m_playback->offlineMode()) {
         m_djScan->firstMeasured = std::move(measured);
+        m_djScan->skip = DjScan::initial;
+        m_djScan->mix.setDjSkipped(m_mixSelection.tried);
         qInfo() << "Playback: DJ preview widening | additional candidates"
                 << qMin(18, int(rows.size()) - DjScan::initial - 1);
         m_djScan->start(m_playback, m_mixIntensity, m_mixQuality);
@@ -340,7 +358,8 @@ bool LibraryActions::startDjPreview() {
       !m_auth->isSignedIn() || m_auth->accountSwitching()) return false;
   const bool sameSettings = m_mixIntensity == m_playback->adaptiveMix()->intensity() &&
                             m_mixQuality == m_playback->youtubeQuality();
-  if (m_mixReady && !sameSettings) {
+  if ((m_mixReady || mixStems()) && !sameSettings) {
+    m_mixSelection = {};
     m_mixPreview.clear();
     m_mixReady = 0;
     m_mixStatus = tr("Mix settings changed. Run Find songs again to check the opening transition.");
@@ -355,7 +374,8 @@ bool LibraryActions::startDjPreview() {
       if (row.value("djMeasured").toBool()) previewed.insert(row.value("id").toString());
     }
   }
-  return m_playback->startPreparedDjSession(m_mixPreview, m_mixDiscover, false, m_mixReady, previewed);
+  return m_playback->startPreparedDjSession(m_mixPreview, m_mixDiscover, false, m_mixReady, previewed,
+                                            m_mixSelection);
 }
 
 void LibraryActions::removeMixTrack(int index) {
@@ -364,6 +384,14 @@ void LibraryActions::removeMixTrack(int index) {
   const auto first = m_mixPreview.constFirst().toMap();
   const auto removed = m_mixPreview.takeAt(index).toMap();
   m_mixReady = qMin(m_mixReady, qMax(0, index - 1));
+  if (!m_mixReady) {
+    m_mixSelection.plans.clear();
+    for (auto &item : m_mixPreview) {
+      auto row = item.toMap();
+      row.remove("djPreviewRemix");
+      item = row;
+    }
+  }
   auto excluded = first.value("djExcluded").toStringList();
   excluded.append(removed.value("id").toString());
   if (!m_mixPreview.isEmpty()) {

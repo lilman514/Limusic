@@ -111,6 +111,9 @@ void BestMixController::cancel() {
   const bool notify = std::exchange(m_busy, false);
   if (m_scanning) closeWorker();
   m_finalists.clear();
+  m_plans.clear();
+  m_tried.clear();
+  m_skipped.clear();
   m_partial = {};
   m_partialIds.clear();
   abandonDownloads();
@@ -118,6 +121,7 @@ void BestMixController::cancel() {
 }
 
 void BestMixController::resetSession() {
+  m_nextSkipped.clear();
   cancel();
   closeWorker();
   m_pairs = {};
@@ -151,7 +155,9 @@ void BestMixController::orderQueue(const QVariantList &queue, const QVariantMap 
 void BestMixController::start(const QVariantList &queue, const QVariantMap &current, int limit,
                               Source source, const QHash<QString, QString> &files, int intensity,
                               const QString &quality, bool orderQueue, Search search) {
+  const auto skip = std::exchange(m_nextSkipped, {});
   cancel();
+  m_skipped = skip;
   m_snapshot = queue.mid(0, limit > 0 ? std::min(limit, 50) : 50);
   m_current = current;
   m_fullQueue = orderQueue;

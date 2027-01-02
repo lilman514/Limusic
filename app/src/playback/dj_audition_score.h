@@ -38,11 +38,7 @@ inline QJsonObject auditionRequest(const QJsonObject &base, const QJsonObject &b
   return search.next(base, best, round, 0.);
 }
 
-// Compare the same quick and refined plans as the player. Merely running the
-// separator does not establish that its parts were mixed or were audible.
-inline double evidence(const QJsonObject &quick, const QJsonObject &deep) {
-  if (!quick["earlyBeatmatch"].toBool() || deep.contains("error") || !deep.contains("stemMs")) return -1.;
-  if (!mixcomparison::rejection(quick, deep, 0.).isEmpty() || !mixcomparison::separatedParts(deep)) return .33;
+inline double arrangementScore(const QJsonObject &deep) {
   const double beats = deep["lockedRun"].toDouble() * deep["targetBpm"].toDouble() / 60.;
   const auto method = deep["mixMethod"].toString();
   const bool arrangement = mixcomparison::staged(deep) || method == "live_remix" ||
@@ -51,5 +47,19 @@ inline double evidence(const QJsonObject &quick, const QJsonObject &deep) {
   if (deep["energyFit"].toDouble() < .45) return .28;
   if (!arrangement || beats < 4.) return .30 + .38 * sustained;
   return .59 + .26 * sustained + .15 * std::clamp(deep["stemAffinity"].toDouble(), 0., 1.);
+}
+
+inline bool confirmedStem(const QJsonObject &render) {
+  return render["earlyBeatmatch"].toBool() && !render["mixVeto"].toBool() &&
+         render.contains("stemMs") && mixcomparison::separatedParts(render) &&
+         arrangementScore(render) >= .70;
+}
+
+// Compare the same quick and refined plans as the player. Merely running the
+// separator does not establish that its parts were mixed or were audible.
+inline double evidence(const QJsonObject &quick, const QJsonObject &deep) {
+  if (!quick["earlyBeatmatch"].toBool() || deep.contains("error") || !deep.contains("stemMs")) return -1.;
+  if (!mixcomparison::rejection(quick, deep, 0.).isEmpty() || !mixcomparison::separatedParts(deep)) return .33;
+  return arrangementScore(deep);
 }
 } // namespace djbeat

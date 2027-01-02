@@ -2,7 +2,7 @@
 #include "playback_controller.h"
 #include "auth/auth_manager.h"
 #include "dj_identity.h"
-#include "dj_beat_order.h"
+#include "dj_live_candidates.h"
 #include "playback_helpers.h"
 #include "providers/youtube/youtube_provider.h"
 #include <QFileInfo>
@@ -13,10 +13,8 @@
 
 namespace {
 constexpr int ahead = 8;
-constexpr int reuseLimit = 16;
 constexpr int compareInterval = 60000;
 constexpr int compareBatch = 2;
-constexpr int compareCached = 6;
 QString songId(const QVariantMap &track) { return track.value("id").toString(); }
 int nextTicket(int &serial) {
   if (serial == std::numeric_limits<int>::max()) serial = 0;
@@ -93,6 +91,17 @@ void PlaybackController::acceptDjCandidates(int request, const QVariantList &tra
 void PlaybackController::refillDjQueue() {
   if (!djSessionActive() || m_dj.frozen || remoteActive() || m_auth->accountSwitching() ||
       m_track.isEmpty() || m_dj.waitingForEnd) return;
+  if (m_dj.requireStems && !m_crossfadeActive && !m_switchingTrack) {
+    const int keep = djlive::retainPlans(m_dj, songId(m_track), m_queue,
+        {youtubeQuality(), m_adaptiveMix.intensity()}, djlive::currentMix(m_adaptiveMix));
+    if (keep < m_queue.size()) return reviseDjTail(keep);
+    if (m_queue.isEmpty() && !m_loading && m_player && m_player->mediaStatus() == QMediaPlayer::EndOfMedia) {
+      m_waitingForAutoplay = false;
+      m_dj.status = tr("No stem mix ready before the song ended");
+      emit djSessionChanged();
+      return;
+    }
+  }
   const bool full = m_queue.size() >= ahead;
   if (!full && m_dj.backgroundRetry) m_dj.retry = 0;
   if (m_dj.retry || (!m_dj.mixAnchor.isEmpty() && (full || m_dj.contender.song.isEmpty()))) return;
@@ -128,6 +137,8 @@ void PlaybackController::refillDjQueue() {
   // A private match never edits the promised queue. Recheck eligibility at promotion.
   if (!nextMatch.song.isEmpty()) {
     if ((!online && !local::isLocalTrack(nextMatch.song) && downloadedFileFor(nextMatch.song).isEmpty()) ||
+        (m_dj.requireStems && !djlive::matches(nextMatch.plan, nextMatch.anchor, songId(nextMatch.song),
+            nextMatch.settings, djlive::tailPosition(m_dj, m_track, m_queue, position(), djlive::currentMix(m_adaptiveMix)))) ||
         !eligible(nextMatch.song)) {
       nextMatch = {};
     } else if (!full && (!nextMatch.comparing || m_queue.size() < 2 || m_dj.pool.isEmpty())) {
@@ -137,6 +148,7 @@ void PlaybackController::refillDjQueue() {
         m_bestMix.cancel();
       }
       const bool first = m_queue.isEmpty();
+      if (m_dj.requireStems) m_dj.prepared.insert(djbeat::planKey(nextMatch.anchor, songId(nextMatch.song)), nextMatch.plan);
       nextMatch.song.remove("djExplicitReplay");
       m_queue.append(nextMatch.song);
       m_orderedQueue.append(nextMatch.song);
@@ -153,34 +165,17 @@ void PlaybackController::refillDjQueue() {
       m_dj.pool.append(row);
       continue;
     }
+    const bool solo = m_dj.stemPending.remove(djbeat::planKey(songId(anchor), songId(row)));
     if (eligible(row)) batch.append(row);
+    if (solo && !batch.isEmpty()) break;
   }
   if (!batch.isEmpty()) {
-    // A new song can bridge two earlier candidates. Reuse measurements without fetching those songs again.
     const bool sameQuality = m_dj.scanSettings.quality == youtubeQuality();
     const auto cached = [&](const QVariantMap &row) {
       return local::isLocalTrack(row) || !downloadedFileFor(row).isEmpty() ||
           (online && sameQuality && !m_bestMix.cachedAudio(songId(row)).isEmpty());
     };
-    int reused = 0;
-    // Leave room in the buffered sample for the anchor and both fresh songs.
-    if (full) {
-      int budget = 32;
-      for (auto it = m_dj.pool.begin(); it != m_dj.pool.end() && reused < compareCached && budget-- > 0;) {
-        const auto row = it->toMap();
-        if (!cached(row)) { ++it; continue; }
-        it = m_dj.pool.erase(it);
-        if (!eligible(row)) continue;
-        batch.append(row);
-        ++reused;
-      }
-    }
-    while (!m_dj.standby.isEmpty() && reused < (full ? compareCached : reuseLimit)) {
-      const auto row = m_dj.standby.takeFirst().toMap();
-      if (!cached(row) || !eligible(row)) continue;
-      batch.append(row);
-      ++reused;
-    }
+    if (!m_dj.requireStems) djlive::reuseCandidates(m_dj, batch, full, cached, eligible);
     startDjBestMix(anchor, batch);
     if (online && !full && m_dj.breadth && m_dj.pool.size() < 34 &&
         !m_dj.request && m_dj.mixAnchor == songId(anchor)) requestMoreDjSongs(anchor);
@@ -233,7 +228,10 @@ void PlaybackController::startDjBestMix(const QVariantMap &anchor, const QVarian
   });
   const auto progress = m_dj.checked.isEmpty() ? tr("Checking %1 songs for an early beatmatch…").arg(batch.size())
       : tr("%1 checked · Widening search by %2 songs…").arg(m_dj.checked.size()).arg(fresh);
-  if (m_queue.size() >= ahead)
+  if (m_dj.requireStems)
+    m_dj.status = m_queue.isEmpty() ? tr("Checking for a stem mix…")
+                                     : tr("%1 up next · Checking stem matches").arg(m_queue.size());
+  else if (m_queue.size() >= ahead)
     m_dj.status = tr("%1 up next · Comparing more mixes").arg(m_queue.size());
   else if (m_queue.isEmpty() && m_dj.reserve.size() == 2 && m_dj.breadth >= 2)
     m_dj.status = tr("Pair ready after this song · Checking %1 more for an earlier mix").arg(fresh);
@@ -241,7 +239,8 @@ void PlaybackController::startDjBestMix(const QVariantMap &anchor, const QVarian
     m_dj.status = m_queue.isEmpty() ? progress : tr("%1 verified up next · Checking %2 more").arg(m_queue.size()).arg(fresh);
   qInfo() << "Playback: DJ Auto Mix started | candidates" << batch.size() << "| new" << fresh
           << "| checked" << m_dj.checked.size() << "| queued" << m_queue.size();
-  const bool urgent = m_queue.isEmpty() && (m_loading || duration() - position() <= 65.);
+  const bool urgent = !m_dj.requireStems && m_queue.isEmpty() && (m_loading || duration() - position() <= 65.);
+  if (m_dj.requireStems) m_bestMix.setDjSkipped(m_dj.stemTried);
   m_bestMix.start(batch, anchor, 0, online ? BestMixController::Source::Library
                                         : BestMixController::Source::LocalOnly, files, m_dj.scanSettings.intensity,
       m_dj.scanSettings.quality, false, urgent ? BestMixController::Search::Quick
@@ -259,15 +258,24 @@ void PlaybackController::acceptDjOrder(const QVariantList &batch, const QList<in
     return;
   }
   const auto &clocks = m_bestMix.djClocks();
-  m_dj.pool = m_bestMix.djDeferred() + m_dj.pool;
   const int before = int(m_queue.size());
   const bool full = before >= ahead;
+  if (m_dj.requireStems && !before && !m_loading && m_player && m_player->mediaStatus() == QMediaPlayer::EndOfMedia) {
+    m_dj.pool = batch + m_dj.pool;
+    return refillDjQueue();
+  }
+  m_dj.pool = m_bestMix.djDeferred() + m_dj.pool;
   const bool layered = !before && std::any_of(pairs.cbegin(), pairs.cend(), [](const QJsonValue &edge) {
     return edge.toArray().size() >= 11;
   });
-  // Give each subsequent tail its own audition once there is a playable opening.
-  const int horizon = before ? 1 : (layered ? 2 : ahead);
-  const auto path = djbeat::chain(order, pairs, clocks, horizon);
+  const auto stems = m_dj.requireStems
+      ? djlive::stemMatches(m_dj, anchor, batch, pairs, clocks, m_bestMix.djPlans(),
+                            m_bestMix.djTried(), djlive::tailPosition(m_dj, m_track, m_queue,
+                                m_loading ? m_resumePosition : position(), djlive::currentMix(m_adaptiveMix)))
+      : djlive::Matches{};
+  const int horizon = before || m_dj.requireStems ? 1 : (layered ? 2 : ahead);
+  const auto &choices = m_dj.requireStems ? stems.pairs : pairs;
+  const auto path = djbeat::chain(order, choices, clocks, horizon);
   djidentity::Songs played, blocked;
   played.add(m_cyclePlayed);
   played.add(m_history);
@@ -286,9 +294,10 @@ void PlaybackController::acceptDjOrder(const QVariantList &batch, const QList<in
         (offlineMode() && !local::isLocalTrack(row) && downloadedFileFor(row).isEmpty()) ||
         m_dj.rejected.contains(songId(from) + '\n' + songId(row)) ||
         (!row.value("djExplicitReplay").toBool() && played.contains(song)) || !blocked.insert(song)) break;
-    // With two songs in hand, give a plain opening one more batch of
-    // competition. Keep it available immediately if playback catches up.
-    if (!reserve && before >= 2 && !m_dj.pool.isEmpty()) {
+    const auto key = djbeat::planKey(anchor, songId(row));
+    const auto plan = m_bestMix.djPlans().value(key);
+    // Give a plain opening another batch of competition when the queue has room.
+    if (!m_dj.requireStems && !reserve && before >= 2 && !m_dj.pool.isEmpty()) {
       reserve = std::any_of(pairs.cbegin(), pairs.cend(), [&](const QJsonValue &item) {
         const auto e = item.toArray();
         return e.size() == 12 && e.at(0).toInt() == 0 && e.at(1).toInt() == index + 1 &&
@@ -297,7 +306,7 @@ void PlaybackController::acceptDjOrder(const QVariantList &batch, const QList<in
     }
     if (reserve) {
       auto &best = m_dj.contender;
-      for (const auto &item : pairs) {
+      for (const auto &item : choices) {
         const auto edge = item.toArray();
         if (edge.at(0).toInt(-1) != 0 || edge.at(1).toInt() != index + 1 ||
             !djbeat::viable(edge, clocks, int(batch.size()))) continue;
@@ -305,11 +314,12 @@ void PlaybackController::acceptDjOrder(const QVariantList &batch, const QList<in
         const bool remix = djbeat::provenRemix(edge);
         if (!best.song.isEmpty() && (remix != best.remix ? best.remix : score <= best.score)) continue;
         if (!best.song.isEmpty() && held < 0) m_dj.standby.append(best.song);
-        best = {row, anchor, m_dj.scanSettings, score, remix, !full && !comparing};
+        best = {row, anchor, m_dj.scanSettings, score, remix, !full && !comparing, plan};
         held = index;
       }
       break;
     }
+    if (m_dj.requireStems) m_dj.prepared.insert(key, plan);
     row.remove("djExplicitReplay");
     m_queue.append(row);
     m_orderedQueue.append(row);
@@ -318,12 +328,13 @@ void PlaybackController::acceptDjOrder(const QVariantList &batch, const QList<in
   if (full)
     qInfo() << "Playback: Auto Mix lookahead | improved" << (held >= 0) << "| ready" << !m_dj.contender.song.isEmpty();
   else
-    qInfo() << "Playback: DJ Auto Mix applied | early beatmatches" << accepted << "| queued" << m_queue.size();
+    qInfo() << "Playback: Auto Mix applied | accepted" << accepted << "| stem plans" << m_dj.prepared.size()
+            << "| queued" << m_queue.size();
   const auto used = path.order.mid(0, accepted);
   for (int i = 0; i < batch.size(); ++i) {
     const auto clock = clocks.at(i + 1).toArray();
     if (m_bestMix.djMeasured(i + 1)) m_dj.checked.insert(songId(batch.at(i).toMap()));
-    if (i != held && !used.contains(i) && clock.size() == 4 && clock.at(0).toDouble() > 0 &&
+    if (i != held && !stems.retry.contains(i) && !used.contains(i) && clock.size() == 4 && clock.at(0).toDouble() > 0 &&
         clock.at(1).toDouble() > 0 && std::min(clock.at(2).toDouble(), clock.at(3).toDouble()) >= .61)
       m_dj.standby.append(batch.at(i));
   }
@@ -343,28 +354,11 @@ void PlaybackController::acceptDjOrder(const QVariantList &batch, const QList<in
   } else {
     m_dj.breadth = std::min(4, m_dj.breadth + 1);
     const auto clock = clocks.at(0).toArray();
-    if (m_queue.isEmpty() && m_dj.reserve.isEmpty()) {
-      // Keep a separate, verified pair for a natural track boundary. It never enters Up Next as a match.
-      double best = std::numeric_limits<double>::lowest();
-      QSet<int> excluded;
-      for (int i = 0; i < batch.size(); ++i) {
-        const djidentity::Song song(batch.at(i).toMap());
-        if (played.contains(song) || !blocked.insert(song)) excluded.insert(i + 1);
-      }
-      for (const auto &item : pairs) {
-        const auto edge = item.toArray();
-        const int from = edge.at(0).toInt(), to = edge.at(1).toInt();
-        if (from < 1 || !djbeat::viable(edge, clocks, int(batch.size()))) continue;
-        if (excluded.contains(from) || excluded.contains(to)) continue;
-        const auto a = batch.at(from - 1).toMap(), b = batch.at(to - 1).toMap();
-        if (m_dj.rejected.contains(songId(a) + '\n' + songId(b))) continue;
-        const double fit = djbeat::quality(edge);
-        if (fit > best) { m_dj.reserve = {a, b}; best = fit; }
-      }
+    if (!m_dj.requireStems && m_queue.isEmpty() && m_dj.reserve.isEmpty()) {
+      m_dj.reserve = djlive::boundaryPair(batch, pairs, clocks, played, blocked, m_dj.rejected);
     }
     if (m_waitingForAutoplay && resumeDjRun()) return;
-    // Give the current stream time to load. If the same anchor repeatedly fails to
-    // decode, fetching more candidates cannot produce an edge from that song.
+    // More candidates cannot fix an anchor that consistently fails to decode.
     const bool noClock = m_bestMix.djAnchorMeasured() && clock.size() == 4 &&
                          (clock.at(1).toDouble() <= 0 || clock.at(3).toDouble() < .61);
     if (m_bestMix.djAnchorMeasured() || !m_queue.isEmpty() || m_loading) m_dj.anchorFailures = 0;
@@ -384,6 +378,7 @@ void PlaybackController::acceptDjOrder(const QVariantList &batch, const QList<in
 
 void PlaybackController::djQueueExtended(bool first) {
   m_dj.contender = {};
+  m_dj.clearTrials();
   m_dj.misses = m_dj.anchorFailures = m_dj.breadth = 0;
   m_dj.reserve.clear();
   m_dj.checked.clear();
@@ -403,7 +398,7 @@ void PlaybackController::djQueueExtended(bool first) {
 }
 
 bool PlaybackController::resumeDjRun() {
-  if (m_dj.reserve.size() != 2 || !m_queue.isEmpty() || m_loading || m_crossfadeActive) return false;
+  if (m_dj.requireStems || m_dj.reserve.size() != 2 || !m_queue.isEmpty() || m_loading || m_crossfadeActive) return false;
   auto run = std::exchange(m_dj.reserve, {});
   m_dj.waitingForEnd = false;
   djidentity::Songs occupied;
@@ -452,6 +447,12 @@ void PlaybackController::reviseDjTail(int keep, const QVariantMap &priority) {
   }
   m_dj.pool = m_queue.mid(keep) + m_dj.pool;
   m_queue = m_queue.mid(0, keep);
+  if (m_dj.requireStems) {
+    m_dj.clearTrials();
+    m_dj.pool.append(std::exchange(m_dj.standby, {}));
+    djlive::retainPlans(m_dj, songId(m_track), m_queue, {youtubeQuality(), m_adaptiveMix.intensity()},
+                        djlive::currentMix(m_adaptiveMix));
+  }
   m_orderedQueue = m_queue;
   if (!priority.isEmpty()) {
     m_dj.pool.removeAll(priority);
@@ -474,7 +475,13 @@ void PlaybackController::verifyDjHead() {
   if (!djSessionActive() || m_dj.frozen || m_queue.isEmpty() || m_crossfadeActive ||
       m_adaptiveMix.preparing() || !m_adaptiveMix.hasPair()) return;
   const auto pair = songId(m_track) + '\n' + songId(m_queue.first().toMap());
-  if (pair != m_adaptiveMix.pair() || m_adaptiveMix.earlyBeatmatch()) return;
+  if (pair != m_adaptiveMix.pair()) return;
+  if (m_dj.requireStems && m_adaptiveMix.ready() && m_queue.size() > 1) {
+    const int keep = djlive::retainPlans(m_dj, songId(m_track), m_queue,
+        {youtubeQuality(), m_adaptiveMix.intensity()}, djlive::currentMix(m_adaptiveMix));
+    if (keep < m_queue.size()) return reviseDjTail(keep);
+  }
+  if (m_adaptiveMix.earlyBeatmatch()) return;
   if (!m_adaptiveMix.ready() && !m_adaptiveMix.standardFallback()) return;
   // A failed render can be a temporary read error. Retry once with the verified
   // order intact. An actual measurement that disagrees still requires a new pair.

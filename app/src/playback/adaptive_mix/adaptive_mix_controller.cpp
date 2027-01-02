@@ -19,6 +19,8 @@
 // Modified for Limusic, 2026-12-29.
 #include "adaptive_mix_controller.h"
 #include "mix_comparison.h"
+#include "../dj_audition_score.h"
+#include "../dj_prepared.h"
 #include "adaptive_mix_diagram.h"
 #include "../../lyrics/dj_wordplay.h"
 #include <QDebug>
@@ -26,22 +28,12 @@
 #include <QJsonObject>
 #include <QSettings>
 #include <cmath>
-#include <cstring>
+#include <limits>
 #include <utility>
 
 namespace {
 bool validStyle(const QString &choice) {
   return choice == "natural" || choice == "balanced" || choice == "dj";
-}
-
-bool validSamples(const QByteArray &pcm) {
-  for (qsizetype i = 0; i < pcm.size(); i += sizeof(float)) {
-    float sample;
-    std::memcpy(&sample, pcm.constData() + i, sizeof(sample));
-    if (!std::isfinite(sample) || std::abs(sample) > 1.0f)
-      return false;
-  }
-  return true;
 }
 }
 
@@ -134,7 +126,7 @@ void AdaptiveMixController::clear() {
   m_djEntry.clear();
   m_pcm.clear();
   m_status.clear();
-  m_previewPair = false;
+  m_previewPair = m_preparedStem = false;
   m_bassSwap = 0;
   m_explanation.clear();
   m_waveform.clear();
@@ -190,7 +182,7 @@ void AdaptiveMixController::fail(const QString &message) {
   m_preparing = false;
   m_failed = true;
   m_pcm.clear();
-  m_status = tr("Short crossfade · %1").arg(message);
+  m_status = m_preparedStem ? tr("Checking another stem mix…") : tr("Short crossfade · %1").arg(message);
   qInfo().noquote() << "Auto Mix: plan failed" << m_label << message;
   emit changed();
 }
@@ -206,7 +198,8 @@ void AdaptiveMixController::failPair(const QString &pair, const QString &message
 void AdaptiveMixController::prepare(const QString &pair, const QUrl &outgoing,
                                     const QUrl &incoming, double duration, double position,
                                     const QVariantMap &currentTrack, const QVariantMap &nextTrack,
-                                    int, bool albumSequential, bool avoidStemExchange) {
+                                    int, bool albumSequential, bool avoidStemExchange,
+                                    const djbeat::Prepared *prepared) {
   if (pair == m_pair || !enabled()) return;
   clear();
   m_preparing = m_previewPair = true;
@@ -236,6 +229,26 @@ void AdaptiveMixController::prepare(const QString &pair, const QUrl &outgoing,
     request["refinePass"] = 0;
     m_request = request;
   }
+  if (prepared) {
+    m_preparedStem = true;
+    const auto &header = prepared->header;
+    const int pass = header["refinePass"].toInt();
+    const bool avoided = avoidStemExchange && (header["mixMethod"].toString() == "stem_exchange" ||
+                                                header["baseMethod"].toString() == "stem_exchange");
+    if (!m_djMode || albumSequential || avoided || prepared->intensity != m_intensity ||
+        prepared->from != m_outgoingId || prepared->to != m_incomingId ||
+        pair != djbeat::planKey(m_outgoingId, m_incomingId) ||
+        !(std::abs(prepared->outgoingDuration - duration) <= .25 &&
+          std::abs(prepared->incomingDuration - m_incomingDuration) <= .25) ||
+        !(position >= 0. && position < header["outgoingStart"].toDouble()) ||
+        pass <= 0 || pass > prepared->round || !djbeat::confirmedStem(header) ||
+        readMixDiagram(header, header["duration"].toDouble(), m_incomingDuration).isEmpty())
+      return fail(tr("The prepared mix no longer matches this pair."));
+    m_auditions.round = m_attempt = prepared->round;
+    m_selectedPass = pass;
+    qInfo() << "AdaptiveMix: adopting prepared stems | selected" << pass << "| through round" << m_attempt;
+    return receive(header, prepared->pcm);
+  }
   emit changed();
   m_worker.start(request);
 }
@@ -250,23 +263,10 @@ void AdaptiveMixController::receive(const QJsonObject &object, const QByteArray 
   const double start = object.value("outgoingStart").toDouble(-1);
   const double cue = object.value("incomingCue").toDouble(-1);
   const double length = object.value("duration").toDouble(-1);
-  const qint64 renderBytes = object.value("bytes").toInteger(-1);
-  if (!std::isfinite(start) || start < 0 ||
-      !std::isfinite(cue) || cue < 0 ||
-      !std::isfinite(length) || length <= 0 || length > 30 ||
-      renderBytes != qRound64(length * 48000) * 8 || pcm.size() < renderBytes) {
-    fail(tr("Invalid rendered overlap."));
-    return;
-  }
-  if (m_previewPair) {
-    if (start >= m_outgoingDuration || pcm.size() != renderBytes ||
-        (m_incomingDuration > 0 && cue + length >= m_incomingDuration) ||
-        !validSamples(pcm)) {
-      fail(tr("Invalid Limusic mix."));
-      return;
-    }
-    if (m_comparing && !prefer(object)) return;
-  }
+  const auto nextEnd = m_incomingDuration > 0. ? m_incomingDuration : std::numeric_limits<double>::infinity();
+  if (!djbeat::validRender(object, pcm, m_outgoingDuration, nextEnd))
+    return fail(tr("Invalid rendered overlap."));
+  if (m_comparing && !prefer(object)) return;
   m_outgoingStart = start;
   m_incomingCue = cue;
   m_duration = length;

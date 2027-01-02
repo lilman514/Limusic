@@ -57,6 +57,7 @@ static bool verifyDjPlaylist(QQmlEngine &engine, QTextStream &output) {
     QtObject {
       property var mixPreview: []
       property int mixReady: 0
+      property bool mixStems: true
       function startDjPreview() { return startDjSession(mixPreview, true, false) }
       property string mixStatus: ""
       property bool mixBusy: false
@@ -231,9 +232,9 @@ static bool verifyDjPlaylist(QQmlEngine &engine, QTextStream &output) {
     if (library->property("seedId") != seed.value("id") || !single->property("reviewing").toBool()) return false;
     auto *notice = single->findChild<QQuickItem *>("djPlayNotice");
     if (!notice || !notice->isVisible() || !notice->property("text").toString().contains("Auto Mix") ||
-        !notice->property("text").toString().contains("verified early beatmatches")) return false;
+        !notice->property("text").toString().contains("only after its stem mix is ready")) return false;
     auto *summary = single->findChild<QQuickItem *>("djPreviewSummary");
-    if (!summary || !summary->property("text").toString().contains("1 verified up next")) return false;
+    if (!summary || !summary->property("text").toString().contains("Stem mix ready")) return false;
     capture("song-preview");
     auto *list = single->findChild<QQuickItem *>("djPreviewSongs");
     if (!list || list->property("count").toInt() != 2) return false;
@@ -253,7 +254,7 @@ static bool verifyDjPlaylist(QQmlEngine &engine, QTextStream &output) {
     auto *next = list->property("currentItem").value<QQuickItem *>();
     bool labeled = false;
     if (next) for (auto *item : next->findChildren<QQuickItem *>())
-      if (item->property("text").toString() == "Stem mix found" && item->isVisible()) labeled = true;
+      if (item->property("text").toString() == "Stem mix ready" && item->isVisible()) labeled = true;
     if (!labeled) { output << "Missing verified stem label.\n"; return false; }
   }
   QPointer<QObject> dialog(component.createWithInitialProperties({
@@ -274,9 +275,14 @@ static bool verifyDjPlaylist(QQmlEngine &engine, QTextStream &output) {
   auto *notice = dialog->findChild<QQuickItem *>("djPlayNotice");
   if (!notice || !notice->isVisible() || !notice->property("text").toString().contains("download audio")) return false;
   auto *summary = dialog->findChild<QQuickItem *>("djPreviewSummary");
-  if (!summary || !summary->property("text").toString().contains("No verified transition yet") ||
+  if (!summary || !summary->property("text").toString().contains("No stem mix ready yet") ||
       confirm->property("text") != "Play while searching" ||
       !notice->property("text").toString().contains("start empty")) return false;
+  library->setProperty("mixStems", false);
+  QCoreApplication::processEvents();
+  if (!notice->property("text").toString().contains("Beatmatches only")) return false;
+  library->setProperty("mixStems", true);
+  QCoreApplication::processEvents();
   capture("preview");
   QMetaObject::invokeMethod(confirm, "click");
   delete dialog.data();
@@ -290,7 +296,7 @@ static bool verifyDjPlaylist(QQmlEngine &engine, QTextStream &output) {
   if (!save || !save->isVisible() || !save->isEnabled()) return false;
   auto *status = current->findChild<QQuickItem *>("djPlayNotice");
   if (!status || !status->isVisible() || status->property("text") != library->property("djSearchStatus")) return false;
-  library->setProperty("djSearchStatus", "1 verified up next");
+  library->setProperty("djSearchStatus", "Stem mix ready");
   if (status->property("text") != library->property("djSearchStatus")) return false;
   capture("playing");
   library->setProperty("djSessionFrozen", true);

@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.2.7",
+    "date": "2027-01-02",
+    "title": "Keep the mix you found",
+    "sections": [
+      {
+        "title": "Auto Mix sessions",
+        "items": [
+          "With the local stem model installed, a song joins a generated set only after its stem transition has been rendered and checked.",
+          "The player keeps the prepared audio ready while it compares better options. The queue keeps searching from the last confirmed song.",
+          "If no stem mix qualifies in time, the current song can play through and stop. Ordinary playlists and saved sets keep their playback order."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.2.6",
     "date": "2027-01-02",
     "title": "A better opening for Auto Mix",

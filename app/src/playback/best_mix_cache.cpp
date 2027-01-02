@@ -15,6 +15,8 @@
 void BestMixController::closeWorker() {
   m_scanning = false;
   m_output.clear();
+  m_response = {};
+  m_payloadBytes = -1;
   if (!m_worker) return;
   auto *worker = m_worker.data();
   m_worker = nullptr;
@@ -63,6 +65,7 @@ void BestMixController::send(const QJsonObject &request) {
     name.append(".exe");
 #endif
     worker->start(QDir(QCoreApplication::applicationDirPath()).filePath(name), {});
+    if (m_worker != worker) return;
   }
   if (!m_worker) return;
   const auto line = QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
@@ -78,33 +81,65 @@ void BestMixController::send(const QJsonObject &request) {
 
 void BestMixController::readResult() {
   if (!m_worker || !m_scanning) return;
-  m_output += m_worker->readAllStandardOutput();
-  if (m_output.size() > 1024 * 1024) {
-    fail(tr("Auto Mix returned an oversized analysis."));
-    return;
+  // The binary payload can contain newlines and can start in the same read as the header.
+  constexpr qint64 maxHeader = 1024 * 1024;
+  constexpr qint64 maxAudio = 30 * 48000 * 8;
+  if (m_payloadBytes < 0) {
+    const auto offset = m_output.size();
+    m_output += m_worker->read(std::min(maxHeader + 1 - offset, m_worker->bytesAvailable()));
+    const auto newline = m_output.indexOf('\n', offset);
+    if (newline < 0) {
+      if (m_output.size() > maxHeader) fail(tr("Auto Mix returned an oversized analysis."));
+      return;
+    }
+    m_response = QJsonDocument::fromJson(m_output.left(newline)).object();
+    // Keep the samples aligned even when a header ends on an odd byte.
+    m_output = QByteArray(m_output.constData() + newline + 1, m_output.size() - newline - 1);
+    m_payloadBytes = m_response.value("bytes").toInteger(-1);
+    const bool rejected = m_response.contains("error");
+    if (auditioning() && rejected && djbeat::auditionReply(m_response)) m_payloadBytes = 0;
+    if (m_payloadBytes < 0 || m_payloadBytes % 8 || m_payloadBytes > maxAudio ||
+        (m_payloadBytes && (!auditioning() || rejected)) ||
+        (auditioning() && !rejected && !m_payloadBytes)) {
+      return fail(tr("Auto Mix returned an invalid audio size."));
+    }
+    m_output.reserve(m_payloadBytes);
   }
-  if (!m_output.endsWith('\n')) return;
-  const auto result = QJsonDocument::fromJson(m_output).object();
-  m_output.clear();
-  if (auditioning() && djbeat::auditionReply(result)) {
-    m_scanning = false;
-    return assess(result);
-  }
-  if (result.contains("error") || result.value("bytes").toInt(-1) != 0 ||
-      !result.value("pairs").isArray() || !result.value("measured").isArray() ||
-      result.value("clocks").toArray().size() != m_snapshot.size() + 1) {
-    fail(tr("Auto Mix could not analyze this queue."));
-    return;
-  }
+  const qint64 left = m_payloadBytes - m_output.size();
+  const auto available = m_worker->bytesAvailable();
+  if (available > left) return fail(tr("Auto Mix returned unexpected audio."));
+  if (available) m_output += m_worker->read(available);
+  if (m_output.size() < m_payloadBytes) return;
   m_scanning = false;
+  m_payloadBytes = -1;
+  const auto result = std::exchange(m_response, {});
+  const auto pcm = std::exchange(m_output, {});
+  if (auditioning()) return assess(result, pcm);
+  if (result.contains("error") || !result.value("pairs").isArray() || !result.value("measured").isArray() ||
+      result.value("clocks").toArray().size() != m_snapshot.size() + 1)
+    return fail(tr("Auto Mix could not analyze this queue."));
   receive(result);
+}
+
+QString BestMixController::djId(int index) const {
+  return index ? m_snapshot.at(index - 1).toMap().value("id").toString() : anchorId();
 }
 
 void BestMixController::receive(const QJsonObject &batch) {
   const auto clocks = batch.value("clocks").toArray();
-  const auto pairs = batch.value("pairs").toArray();
+  auto pairs = batch.value("pairs").toArray();
   const auto measured = batch.value("measured").toArray();
   const int count = int(m_snapshot.size());
+  if (!m_fullQueue && !m_skipped.isEmpty()) {
+    QJsonArray remaining;
+    for (const auto &item : std::as_const(pairs)) {
+      const auto edge = item.toArray();
+      if (!djbeat::viable(edge, clocks, count)) continue;
+      const auto key = djbeat::planKey(djId(edge.at(0).toInt()), djId(edge.at(1).toInt()));
+      if (!m_skipped.contains(key)) remaining.append(item);
+    }
+    pairs = remaining;
+  }
   int openings = 0;
   for (const auto &item : pairs) {
     const auto link = item.toArray();
@@ -219,12 +254,18 @@ void BestMixController::compareFinalists() {
     });
     if (first != choices.end()) std::rotate(choices.begin(), first, first + 1);
   }
-  for (int i = 0; i < std::min(3, int(choices.size())); ++i)
-    m_finalists.append(Finalist{choices.at(i).second, {}});
+  QSet<QString> selected;
+  for (const auto &choice : choices) {
+    const auto edge = m_pairs.at(choice.second).toArray();
+    const auto key = djbeat::planKey(djId(edge.at(0).toInt()), djId(edge.at(1).toInt()));
+    if (selected.contains(key)) continue;
+    selected.insert(key);
+    m_finalists.append(Finalist{choice.second, {}});
+    if (m_finalists.size() == 3) break;
+  }
   const auto version = m_revision;
-  // Preparing a set can span several separator runs. A playing queue has
-  // a tighter budget, and urgent refills bypass this stage entirely.
-  const int budget = m_search == Search::Buffered ? 35000 : 65000;
+  // Leave time for a second separation when a buffered candidate falls short.
+  const int budget = m_search == Search::Buffered ? 45000 : 65000;
   QTimer::singleShot(budget, this, [this, version] {
     if (version == m_revision && m_busy && auditioning()) finishSearch();
   });
@@ -241,25 +282,30 @@ void BestMixController::nextAudition() {
   const auto local = [this](const QVariantMap &track) {
     return QUrl::fromLocalFile(m_files.value(track.value("id").toString())).toString(QUrl::FullyEncoded);
   };
-  QJsonObject request{{"assessmentOnly", true}, {"outgoingUrl", local(left)}, {"incomingUrl", local(right)},
+  QJsonObject request{{"outgoingUrl", local(left)}, {"incomingUrl", local(right)},
                       {"outgoingDuration", m_durations.at(from)}, {"incomingDuration", m_durations.at(to)},
                       {"intensity", m_intensity}, {"fadeSeconds", 6}, {"style", "dj"}, {"position", 0.}};
-  const auto pair = left.value("id").toString() + '\n' + right.value("id").toString();
+  const auto pair = djbeat::planKey(djId(from), djId(to));
   if (DjSession{}.avoidStemExchange(m_auth, pair)) request.insert("avoidStemExchange", true);
   send(djbeat::auditionRequest(request, trial.best, trial.round));
 }
 
-void BestMixController::assess(const QJsonObject &result) {
+void BestMixController::assess(const QJsonObject &result, const QByteArray &pcm) {
   auto trial = m_finalists.takeFirst();
   auto edge = m_pairs.at(trial.index).toArray();
-  const auto duration = m_durations.at(edge.at(1).toInt()).toDouble();
-  const bool valid = result["refinePass"].toInt(-1) == trial.round &&
-      !readMixDiagram(result, result["duration"].toDouble(), duration).isEmpty();
+  const int from = edge.at(0).toInt(), to = edge.at(1).toInt();
+  const auto key = djbeat::planKey(djId(from), djId(to));
+  const auto outgoing = m_durations.at(from).toDouble(), incoming = m_durations.at(to).toDouble();
+  const bool valid = !result.contains("error") && result["refinePass"].toInt(-1) == trial.round &&
+      djbeat::validRender(result, pcm, outgoing, incoming) &&
+      !readMixDiagram(result, result["duration"].toDouble(), incoming).isEmpty();
   if (!trial.round) {
     if (valid && result["earlyBeatmatch"].toBool()) {
       trial.best = result;
       trial.round = 1;
       m_finalists.prepend(std::move(trial));
+    } else {
+      m_tried.insert(key);
     }
     return nextAudition();
   }
@@ -281,39 +327,34 @@ void BestMixController::assess(const QJsonObject &result) {
   if (trial.round < 4 && !djbeat::provenRemix(edge) && trial.best["outgoingStart"].toDouble() > 12.) {
     ++trial.round;
     m_finalists.prepend(std::move(trial));
+    return nextAudition();
   }
-  if (djbeat::provenRemix(edge) && m_search != Search::Buffered) {
-    // Once the opening is proven, spend the remaining time on the next
-    // handoff from that song. Do not expand the three-pair budget.
-    m_finalists.clear();
-    const int tried = int(std::count_if(m_pairs.cbegin(), m_pairs.cend(), [](const auto &v) {
-      return v.toArray().size() == 12;
-    }));
-    if (tried == 1) {
-      const int count = int(m_snapshot.size());
-      const int from = edge.at(1).toInt(), exclude = edge.at(0).toInt();
-      QList<int> ranked(count);
-      std::iota(ranked.begin(), ranked.end(), 0);
-      QJsonArray options;
-      for (const auto &item : m_pairs)
-        if (item.toArray().at(1).toInt() != exclude) options.append(item);
-      const auto rest = djbeat::opening(ranked, options, m_clocks, 5, {from});
-      if (rest.matches) for (int i = 0; i < m_pairs.size(); ++i) {
-        const auto candidate = m_pairs.at(i).toArray();
-        if (candidate.at(0).toInt() == from && candidate.at(1).toInt() == rest.order.at(1)) {
-          m_finalists.append(Finalist{i, {}});
-          break;
-        }
-      }
-    }
-  } else if (djbeat::provenRemix(edge)) {
+  m_tried.insert(key);
+  if (djbeat::provenRemix(edge)) {
+    // Stop on the first playable arrangement. The next search starts from its destination.
+    djbeat::Prepared plan;
+    plan.from = djId(from);
+    plan.to = djId(to);
+    plan.quality = m_quality;
+    plan.intensity = m_intensity;
+    plan.round = trial.round;
+    plan.outgoingDuration = outgoing;
+    plan.incomingDuration = incoming;
+    plan.header = result;
+    plan.pcm = pcm;
+    m_plans.insert(key, std::move(plan));
     return publishSearch();
   }
   nextAudition();
 }
 
 void BestMixController::fail(const QString &message) {
-  if (auditioning() || !m_partial.isEmpty()) {
+  if (auditioning()) {
+    closeWorker();
+    m_finalists.removeFirst();
+    return nextAudition();
+  }
+  if (!m_partial.isEmpty()) {
     closeWorker();
     return finishSearch();
   }

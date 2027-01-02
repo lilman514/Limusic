@@ -20,6 +20,7 @@
 #include "auth/auth_manager.h"
 #include "local/local_track.h"
 #include "playback_controller.h"
+#include "dj_prepared.h"
 #include "playback_helpers.h"
 #include "providers/youtube/youtube_provider.h"
 #include <QJsonObject>
@@ -120,8 +121,6 @@ void PlaybackController::prepareNextTrack() {
     return;
   if (!m_player || !m_nextPlayer)
     return;
-  // Position ticks arrive throughout a song. Until the preload window, there
-  // is no candidate to resolve and no idle decoder to reset.
   const double length = duration();
   const bool analyze = crossfadeEnabled() && m_adaptiveMix.enabled() && hasCrossfadeTarget();
   // Keep the first streaming buffers for the song the listener selected.
@@ -152,8 +151,6 @@ void PlaybackController::prepareNextTrack() {
     return;
   const QString pair = m_track.value("id").toString() + "\n" +
                        candidate.value("id").toString();
-  // A failed preload waits for the track boundary, where startTrack resolves
-  // it fresh. YouTube said no once; asking every position tick is not haggling.
   if (pair == m_failedPreparedPair)
     return;
   m_preparedTrack = candidate;
@@ -179,8 +176,11 @@ void PlaybackController::failPreparedTrack(int status) {
     requestPreparedStream(true);
     return;
   }
-  m_failedPreparedPair = m_track.value("id").toString() + "\n" +
-                         track.value("id").toString();
+  m_failedPreparedPair = djbeat::planKey(m_track["id"].toString(), track["id"].toString());
+  if (m_dj.requireStems && !m_queue.isEmpty() && track["id"] == m_queue.first().toMap().value("id")) {
+    m_dj.rejected.insert(m_failedPreparedPair);
+    return reviseDjTail(0);
+  }
   emit stateChanged();
 }
 
@@ -303,15 +303,18 @@ void PlaybackController::maybeStartCrossfade() {
   auto timing = mixTiming();
   if (timing.kind == MixTiming::None) return;
   if (timing.kind == MixTiming::Pending) {
-    const QString pair = m_track.value("id").toString() + "\n" + candidate.value("id").toString();
+    const auto pair = djbeat::planKey(m_track.value("id").toString(), candidate.value("id").toString());
     if (pair == m_adaptiveMix.pair()) return;
+    const bool strict = djSessionActive() && !djSessionFrozen() && m_dj.requireStems;
+    auto plan = strict ? m_dj.prepared.value(pair) : djbeat::Prepared{};
+    if (strict && plan.quality != youtubeQuality()) plan = {};
     auto next = candidate;
-    if (m_nextPlayer->duration() > 0)
-      next.insert("durationSeconds", m_nextPlayer->duration() / 1000.0);
-    m_adaptiveMix.prepare(pair, m_player->source(), m_nextPlayer->source(),
-                          actualDuration, position(), m_track, next,
-                          m_crossfadeDuration, false,
-                          (djSessionActive() || m_djMixes) && m_dj.avoidStemExchange(m_auth, pair));
+    if (m_nextPlayer->duration() > 0) next.insert("durationSeconds", m_nextPlayer->duration() / 1000.0);
+    else if (strict && qAbs(next.value("durationSeconds").toDouble() - plan.incomingDuration) <= 1.)
+      next.insert("durationSeconds", plan.incomingDuration);
+    const bool avoid = (djSessionActive() || m_djMixes) && m_dj.avoidStemExchange(m_auth, pair);
+    m_adaptiveMix.prepare(pair, m_player->source(), m_nextPlayer->source(), actualDuration, position(),
+                          m_track, next, m_crossfadeDuration, false, avoid, strict ? &plan : nullptr);
     return;
   }
   const bool adaptive = timing.kind == MixTiming::Rendered;

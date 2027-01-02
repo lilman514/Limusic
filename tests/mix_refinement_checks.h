@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 #include "playback/adaptive_mix/mix_comparison.h"
+#include "playback/dj_audition_score.h"
+#include "playback/dj_prepared.h"
 
 void PlaybackRecoveryTest::mixRefinementRanking() {
   using mixcomparison::rejection;
@@ -195,6 +197,64 @@ void PlaybackRecoveryTest::mixRefinementLifecycle() {
   writeTestPulses(tracks);
   double position = -1.;
   mix.setPlaybackPosition([&] { return position; });
+  {
+    const auto a = tracks.at(0).toMap(), b = tracks.at(1).toMap();
+    djbeat::Prepared plan;
+    plan.from = a.value("id").toString();
+    plan.to = b.value("id").toString();
+    plan.intensity = mix.intensity();
+    plan.round = 4;
+    plan.outgoingDuration = plan.incomingDuration = 60.;
+    plan.pcm = QByteArray(4 * 48000 * 8, '\0');
+    QJsonArray bins;
+    for (int i = 0; i < 72; ++i) bins.append(i);
+    const QJsonObject diagram{{"method", "stem_exchange"}, {"outgoing", bins}, {"incoming", bins}, {"shared", bins},
+                              {"exchange", 2}, {"overlap", 3}, {"longest", 2}, {"leadSwap", 2}, {"vocalIn", 3}};
+    plan.header = {{"mixMethod", "stem_exchange"}, {"mixDiagram", diagram}, {"bytes", int(plan.pcm.size())},
+                   {"outgoingStart", 48}, {"incomingCue", 12}, {"duration", 4}, {"rate", 48000}, {"incomingRate", 48000},
+                   {"drumsAt", 1}, {"musicAt", 3}, {"mixBeats", 8}, {"stemAffinity", .8}, {"refinePass", 4},
+                   {"separator", "umxhq"}, {"stemMs", 3000}, {"earlyBeatmatch", true}, {"stemMix", true},
+                   {"energyFit", .8}, {"targetBpm", 120}, {"lockedRun", 2}, {"overlapSeconds", 3}};
+    const auto pair = djbeat::planKey(plan.from, plan.to);
+    const auto adopt = [&](const djbeat::Prepared &p, double at = 1., bool avoid = false) {
+      mix.clear();
+      position = at;
+      mix.prepare(pair, {}, {}, 60., at, a, b, 6, false, avoid, &p);
+    };
+    adopt(plan);
+    QVERIFY(mix.ready() && !mix.preparing() && mix.refining());
+    QCOMPARE(mix.refinementPass(), 4);
+    QCOMPARE(mix.outgoingStart(), 48.);
+    QCOMPARE(mix.incomingCue(), 12.);
+    QCOMPARE(mix.measuredOverlap(), 3.);
+    QVERIFY(mix.pcm().constData() == plan.pcm.constData());
+    mix.lockPlan();
+    QVERIFY(mix.locked() && !mix.refining() && mix.pcm() == plan.pcm);
+    auto stale = plan;
+    stale.to = plan.from;
+    adopt(stale);
+    QVERIFY(!mix.ready() && mix.standardFallback());
+    stale = plan;
+    stale.incomingDuration += 3.;
+    adopt(stale);
+    QVERIFY(!mix.ready() && mix.standardFallback());
+    stale = plan;
+    stale.pcm.chop(8);
+    adopt(stale);
+    QVERIFY(!mix.ready() && mix.standardFallback());
+    stale = plan;
+    stale.header["lockedRun"] = .4;
+    adopt(stale);
+    QVERIFY(!mix.ready() && mix.standardFallback());
+    adopt(plan, 1., true);
+    QVERIFY(!mix.ready() && mix.standardFallback());
+    adopt(plan, 48.2);
+    QVERIFY(!mix.ready() && mix.standardFallback());
+    adopt(plan, 47.);
+    QVERIFY(mix.ready() && !mix.refining() && mix.pcm() == plan.pcm);
+    mix.clear();
+    position = -1.;
+  }
   const auto start = [&](int index) {
     auto a = tracks.first().toMap(), b = tracks.at(index).toMap();
     const auto url = [](const QVariantMap &t) { return QUrl::fromLocalFile(t.value("localPath").toString()); };

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
+#include "playback/dj_live_candidates.h"
 
 void PlaybackRecoveryTest::djLookahead() {
   Session session;
@@ -142,6 +143,83 @@ void PlaybackRecoveryTest::djLookahead() {
   QVERIFY(p.m_dj.pool.contains(cancelled.first()));
   p.stopDjSession();
   QVERIFY(!p.bestMix()->busy() && !p.m_dj.retry && p.m_dj.contender.song.isEmpty());
+
+  // A compatibility score, even a strong one, cannot stand in for a playable mix.
+  djbeat::Selection strict;
+  strict.requireStems = true;
+  strict.tried.insert("song-0\nsong-1");
+  QVERIFY(p.startPreparedDjSession(songs.mid(0, 5), true, false, 0, {}, strict));
+  finish({edge(0, 1, .3), edge(0, 2, .95), edge(1, 3, .98)});
+  QVERIFY(p.queue().isEmpty() && p.m_dj.reserve.isEmpty() && p.m_dj.prepared.isEmpty());
+  QCOMPARE(p.m_dj.pool, songs.mid(2, 1));
+  p.m_dj.retry = 0;
+  p.refillDjQueue();
+  QCOMPARE(p.bestMix()->snapshot(), songs.mid(2, 1));
+  finish({edge(0, 1, .30)});
+  QVERIFY(p.queue().isEmpty() && p.m_dj.pool.isEmpty() && p.m_dj.stemPending.isEmpty());
+  p.m_dj.retry = 0;
+  p.refillDjQueue();
+  QVERIFY(p.m_dj.request);
+  p.stopDjSession();
+
+  djbeat::Prepared plan;
+  plan.from = "song-0";
+  plan.to = "song-1";
+  plan.quality = p.youtubeQuality();
+  plan.intensity = p.adaptiveMix()->intensity();
+  plan.round = 2;
+  plan.outgoingDuration = plan.incomingDuration = 150.;
+  plan.pcm = QByteArray(4 * 48000 * 8, '\0');
+  plan.header = {{"refinePass", 2}, {"rate", 48000}, {"incomingRate", 48000}, {"duration", 4.},
+                 {"bytes", int(plan.pcm.size())}, {"outgoingStart", 125.}, {"incomingCue", 6.},
+                 {"earlyBeatmatch", true}, {"separator", "umxhq"}, {"stemMix", true}, {"stemMs", 1},
+                 {"mixMethod", "live_remix"}, {"lockedRun", 4.}, {"targetBpm", 150.}, {"energyFit", .9}};
+  const auto key = djbeat::planKey(plan.from, plan.to);
+  strict.tried.clear();
+  strict.plans.insert(key, plan);
+  DjSession trial;
+  trial.scanSettings = {plan.quality, plan.intensity};
+  const auto audition = [&](double score, double position) {
+    trial.stemTried.clear();
+    QJsonArray pairs;
+    pairs.append(edge(0, 1, score));
+    return djlive::stemMatches(trial, plan.from, songs.mid(1, 1), pairs, {}, strict.plans, {key}, position);
+  };
+  QCOMPARE(audition(.9, 0.).pairs.size(), 1);
+  QVERIFY(trial.stemTried.contains(key));
+  QVERIFY(audition(.3, 0.).pairs.isEmpty());
+  QVERIFY(audition(.9, 125.).pairs.isEmpty());
+  auto following = plan;
+  following.from = plan.to;
+  following.to = "song-2";
+  following.header.insert("outgoingStart", 12.);
+  trial.prepared = strict.plans;
+  trial.prepared.insert(djbeat::planKey(following.from, following.to), following);
+  const auto head = songs.first().toMap();
+  const auto two = songs.mid(1, 2);
+  QCOMPARE(djlive::retainPlans(trial, plan.from, two, trial.scanSettings), 2);
+  QCOMPARE(djlive::tailPosition(trial, head, two.mid(0, 1), 112., {}), 10.);
+  // A better opening consumes the bars needed by the second handoff.
+  const djlive::Handoff longer{key, 12.};
+  QCOMPARE(djlive::tailPosition(trial, head, two.mid(0, 1), 112., longer), 12.);
+  QCOMPARE(djlive::retainPlans(trial, plan.from, two, trial.scanSettings, longer), 1);
+  QCOMPARE(trial.prepared.size(), 1);
+  QVERIFY(trial.prepared.contains(key));
+  QCOMPARE(djlive::tailPosition(trial, two.first().toMap(), {}, 13., {}), 13.);
+  trial.scanSettings.intensity = -1;
+  QVERIFY(audition(.9, 0.).pairs.isEmpty());
+
+  QVERIFY(p.startPreparedDjSession(songs.mid(0, 4), true, false, 1, {}, strict));
+  QCOMPARE(p.queue(), songs.mid(1, 1));
+  QVERIFY(p.m_dj.prepared.value(key).pcm.constData() == plan.pcm.constData());
+  QCOMPARE(p.bestMix()->anchorId(), plan.to);
+  finish({edge(0, 1, .95)});
+  QCOMPARE(p.queue(), songs.mid(1, 1));
+  p.m_loading = false;
+  p.next();
+  QVERIFY(p.m_dj.prepared.isEmpty());
+  p.stopDjSession();
+
 }
 
 // Exercise real scanner IPC, the preview deadline and the transition to a live search.
@@ -191,6 +269,68 @@ void PlaybackRecoveryTest::djSearchRecordings() {
   if (qEnvironmentVariableIsSet("LIMUSIC_DJ_REQUIRE_REMIX")) QVERIFY(remixes > 0);
   if (qEnvironmentVariableIsSet("LIMUSIC_DJ_REQUIRE_STEMS")) QVERIFY(auditioned && heard > 0);
   QVERIFY(invocations.isEmpty());
+  QCOMPARE(mix->djPlans().size(), remixes);
+  const djbeat::Selection selection{true, mix->djPlans(), mix->djTried()};
   mix->resetSession();
-  QVERIFY(!mix->auditioning() && mix->djPairs().isEmpty());
+  QVERIFY(!mix->auditioning() && mix->djPairs().isEmpty() && mix->djPlans().isEmpty());
+  if (selection.plans.isEmpty()) return;
+  const auto plan = selection.plans.cbegin().value();
+  const auto key = djbeat::planKey(plan.from, plan.to);
+  QVERIFY(selection.plans.contains(key) && selection.tried.contains(key));
+  QVERIFY(djbeat::validRender(plan.header, plan.pcm, plan.outgoingDuration, plan.incomingDuration));
+  if (!qEnvironmentVariableIsSet("LIMUSIC_DJ_CHECK_HANDOFF")) return;
+
+  rows.prepend(seed);
+  const auto find = [&](const QString &id) {
+    for (const auto &row : rows)
+      if (row.toMap().value("id").toString() == id) return row.toMap();
+    return QVariantMap{};
+  };
+  const QVariantList opening{find(plan.from), find(plan.to)};
+  p.ensurePlaybackBackend();
+  p.m_audioEngineOutput.setMasterVolume(0);
+  p.setStreamQuality(plan.quality);
+  auto &live = p.m_adaptiveMix;
+  live.setIntensity(plan.intensity);
+  QVERIFY(!p.startPreparedDjSession(opening, false, false, 1, {}, {true, {}, {}}));
+  QSignalSpy finished(&p.m_audioEngineOutput, &AudioEngineOutput::crossfadeFinished);
+  QElapsedTimer clock;
+  clock.start();
+  QVERIFY(p.startPreparedDjSession(opening, false, false, 1, {}, selection));
+  QCOMPARE(p.queue().size(), 1);
+  QTRY_VERIFY_WITH_TIMEOUT(live.ready(), 7000);
+  QVERIFY(live.refining() && p.renderedMix() && live.earlyBeatmatch());
+  QCOMPARE(live.pair(), key);
+  QVERIFY(live.pcm() == plan.pcm);
+  QCOMPARE(live.refinementPass(), plan.round);
+  QCOMPARE(live.outgoingStart(), plan.header["outgoingStart"].toDouble());
+  QCOMPARE(live.incomingCue(), plan.header["incomingCue"].toDouble());
+  qInfo() << "Prepared audio identical at playback after" << clock.elapsed()
+          << "ms | pass" << live.refinementPass() << "| overlap" << live.measuredOverlap();
+  const double resume = live.incomingCue() + live.duration();
+  QTRY_VERIFY_WITH_TIMEOUT(!live.comparisonStage().isEmpty(), 9500);
+  QVERIFY(live.ready() && live.pcm() == plan.pcm);
+  live.lockPlan();
+  p.seek(live.outgoingStart() - 4.);
+  QTRY_VERIFY_WITH_TIMEOUT(p.crossfadeActive(), 10000);
+  QVERIFY(p.m_audioEngineOutput.adaptiveMixActive());
+  QVERIFY(live.pcm() == plan.pcm);
+  QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 35000);
+  QCOMPARE(p.track().value("id").toString(), plan.to);
+  QVERIFY(p.playing() && p.errorMessage().isEmpty());
+  qInfo() << "Prepared handoff complete | resume error" << p.position()-resume;
+  QVERIFY(qAbs(p.position() - resume) < .65);
+  QVERIFY(invocations.isEmpty());
+  if (!qEnvironmentVariableIsSet("LIMUSIC_DJ_CHECK_REFILL")) return;
+
+  p.stop();
+  QVERIFY(p.startPreparedDjSession(opening, false, false, 0, {}, {true, {}, {}}));
+  QVERIFY(p.queue().isEmpty() && p.m_dj.prepared.isEmpty());
+  QTRY_VERIFY_WITH_TIMEOUT(!p.queue().isEmpty(), 60000);
+  QCOMPARE(p.queue().size(), 1);
+  QVERIFY(p.m_dj.prepared.contains(key));
+  QTRY_VERIFY_WITH_TIMEOUT(live.ready(), 6000);
+  QVERIFY(live.pcm() == p.m_dj.prepared.value(key).pcm && live.refining());
+  qInfo() << "Background stem plan adopted without rebuilding" << live.mixStyle() << live.measuredOverlap();
+  QVERIFY(invocations.isEmpty());
 }

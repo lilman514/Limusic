@@ -16,7 +16,7 @@ Run **Limusic.exe** once, then open **Limusic** from Start. The player automatic
 
 - Turn on **Auto Mix** in the queue to plan transitions while music plays. The sparkle in the player shows its status.
 - [See how Auto Mix chooses a handoff](docs/AUTO-MIX.md), including how it checks the bass after an extended remix.
-- Keep your playlist in order, or choose **Reorder** to arrange upcoming songs for smoother transitions. Start an Auto Mix session from a song or a playlist to find more music as you listen.
+- Keep your playlist in order, or choose **Reorder** to arrange upcoming songs for smoother transitions. Start an Auto Mix session from a song or a playlist to find more music as you listen. With the [local stem model](experiments/mix/STEMS.md), generated sessions queue a song only after its stem mix is ready. Playback can stop if no match is ready in time.
 - Open the mix visualizer to see the current track in blue and the next in red. Hide it without changing playback. Rate a transition after you hear it.
 - Give a stem exchange or loop remix one or two stars overall to skip that family of mixes for those two songs in that order. Ratings stay on this device.
 - Choose **Smart fade**, a **Fixed** crossfade or **Off** in Playback settings if you prefer simpler transitions.

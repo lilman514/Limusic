@@ -29,6 +29,8 @@
 #include <QUrl>
 #include <QVariantMap>
 
+namespace djbeat { struct Prepared; }
+
 // Owns preparation only. AudioPipeline owns the audible sample clock.
 class AdaptiveMixController final : public QObject {
   Q_OBJECT
@@ -112,7 +114,8 @@ public:
   void prepare(const QString &pair, const QUrl &outgoing, const QUrl &incoming,
                double duration, double position, const QVariantMap &currentTrack,
                const QVariantMap &nextTrack, int fadeSeconds,
-               bool albumSequential, bool avoidStemExchange = false);
+               bool albumSequential, bool avoidStemExchange = false,
+               const djbeat::Prepared *prepared = nullptr);
   void failPair(const QString &pair, const QString &message);
   void clear();
 signals:
@@ -137,6 +140,7 @@ private:
   QString m_choice;
   int m_intensity{50};
   bool m_previewPair{false};
+  bool m_preparedStem{false};
   double m_bassSwap{0};
   QString m_explanation;
   double m_measuredOverlap{-1.};

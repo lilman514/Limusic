@@ -16,7 +16,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with Orchard. If not, see <https://www.gnu.org/licenses/>.
  */
-
 pragma ComponentBehavior: Bound
 import Orchard
 import "../../components"
@@ -219,10 +218,11 @@ Popup {
                 : root.page === "import" ? qsTr("Review %1 songs before saving this set locally.").arg(root.rows.length)
                 : root.page === "session" ? qsTr("%1 songs · Save the played tracks and current queue in order.").arg(root.rows.length)
                 : root.reviewing && root.showPool ? qsTr("Suggestions · Auto Mix checks these as the queue grows.")
+                : root.reviewing && OrchardLibrary.mixStems ? (root.ready ? qsTr("Stem mix ready · Auto Mix keeps looking for the next song") : qsTr("Starting song · No stem mix ready yet"))
                 : root.reviewing ? (root.ready ? qsTr("%1 verified up next · Searching continues during playback").arg(root.ready) : qsTr("Starting song · No verified transition yet"))
                 : root.singleSong ? qsTr("Start with %1. Find more songs with a similar sound.").arg(root.sourceName)
                 : root.tracks.length ? qsTr("Find songs that fit %1. Your likes help narrow the picks.").arg(root.sourceName)
-                : qsTr("Start with your liked songs. Auto Mix looks for early beatmatches as you listen.")
+                : qsTr("Start with your liked songs. Auto Mix checks how each song fits the next.")
         }
         Flickable {
             visible: root.page === "new" && !root.reviewing && !root.busy
@@ -349,7 +349,7 @@ Popup {
                     color: root.accent
                     Layout.maximumWidth: Math.min(168, song.width * 0.38)
                     text: root.reviewing && !root.showPool ? (!song.index ? qsTr("First song")
-                        : song.modelData.djPreviewRemix ? qsTr("Stem mix found") : qsTr("Beatmatched"))
+                        : song.modelData.djPreviewRemix ? qsTr("Stem mix ready") : qsTr("Beatmatched"))
                         : song.modelData.djReason || (song.modelData.djLiked ? qsTr("Liked")
                         : song.modelData.djSource === "suggestion" ? qsTr("Suggested")
                         : song.modelData.djSource === "playlist" ? qsTr("Playlist") : "")
@@ -440,8 +440,8 @@ Popup {
                 || (root.livePage ? OrchardPlayback.djSearchStatus || qsTr("Looking for an early beatmatch…")
                 : root.offline ? qsTr("Connect to play YouTube Music tracks.")
                 : !root.canPlay ? qsTr("Start a set on this device once the current transition finishes.")
-                : root.reviewing && root.ready ? qsTr("Auto Mix compares stem mixes and adds verified early beatmatches as you listen.")
-                : root.reviewing ? qsTr("Up Next will start empty. Auto Mix will keep searching and may download audio. The first song may play through.") : "")
+                : root.reviewing && root.ready ? (OrchardLibrary.mixStems ? qsTr("Auto Mix adds each song only after its stem mix is ready. It keeps refining the transition during playback.") : qsTr("Beatmatches only. Install the local stem model to prepare stem mixes."))
+                : root.reviewing ? (OrchardLibrary.mixStems ? qsTr("Up Next will start empty. Auto Mix may download audio while searching. Playback stops if no stem mix is ready in time.") : qsTr("Up Next will start empty. Beatmatches only. Auto Mix may download audio while searching.")) : "")
         }
         RowLayout {
             Layout.fillWidth: true
