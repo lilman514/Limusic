@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.2.6",
+    "date": "2027-01-02",
+    "title": "A better opening for Auto Mix",
+    "sections": [
+      {
+        "title": "Auto Mix sets",
+        "items": [
+          "Playlist previews can follow up to six verified transitions and look ahead for a way out of each song.",
+          "With the optional local stem model, Auto Mix can compare alternate entries, instrumental loops and different song sections while choosing songs.",
+          "Phonk recommendations distinguish the sound of the playlist from slowed and sped-up edits."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.2.5",
     "date": "2027-01-02",
     "title": "Keeping the groove through a loop",

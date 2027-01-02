@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "best_mix_controller.h"
 #include "dj_audition_score.h"
+#include "dj_session.h"
+#include "adaptive_mix/adaptive_mix_diagram.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -84,7 +86,7 @@ void BestMixController::readResult() {
   if (!m_output.endsWith('\n')) return;
   const auto result = QJsonDocument::fromJson(m_output).object();
   m_output.clear();
-  if (auditioning() && result.value("bytes").toInt(-1) == 0) {
+  if (auditioning() && djbeat::auditionReply(result)) {
     m_scanning = false;
     return assess(result);
   }
@@ -103,21 +105,21 @@ void BestMixController::receive(const QJsonObject &batch) {
   const auto pairs = batch.value("pairs").toArray();
   const auto measured = batch.value("measured").toArray();
   const int count = int(m_snapshot.size());
-  bool opening = false;
+  int openings = 0;
   for (const auto &item : pairs) {
     const auto link = item.toArray();
     const int from = link.at(0).toInt(-1);
     if (djbeat::viable(link, clocks, count) && (!from || (m_search == Search::Collection &&
         m_snapshot.at(from-1).toMap().value("djSource") == m_current.value("djSource")))) {
-      opening = true;
-      break;
+      if (++openings == 3) break;
     }
   }
   m_completed = measured.size();
   const bool pending = downloading() || m_files.size() > m_submitted.size();
   const int sample = m_search == Search::Buffered ? 9 : 13;
-  if (!m_enough && pending && (!opening || (m_search != Search::Quick && measured.size() < sample))) {
-    if (opening) {
+  const bool compare = m_search != Search::Quick && (measured.size() < sample || openings < 3);
+  if (!m_enough && pending && (!openings || compare)) {
+    if (openings) {
       if (m_partial.isEmpty()) {
         const auto version = m_revision;
         QTimer::singleShot(5500, this, [this, version] {
@@ -198,11 +200,32 @@ void BestMixController::compareFinalists() {
     if (!djMeasured(from) || !djMeasured(to) || m_durations.at(from).toDouble() < 45.) continue;
     choices.append({-djbeat::openingQuality(edge, count), n});
   }
-  if (choices.size() < 2) return publishSearch();
+  if (choices.isEmpty()) return publishSearch();
   std::sort(choices.begin(), choices.end());
-  for (int i = 0; i < 2; ++i) m_finalists.append(Finalist{choices.at(i).second, {}, {}});
+  // Audition the proposed route first. Otherwise the highest individual
+  // scores can all land on the same song with no onward transition.
+  QList<int> ranked(count), openers;
+  std::iota(ranked.begin(), ranked.end(), 0);
+  for (const auto &choice : choices) {
+    const int from = m_pairs.at(choice.second).toArray().at(0).toInt();
+    if (!openers.contains(from)) openers.append(from);
+  }
+  const int horizon = m_search == Search::Buffered ? 1 : 6;
+  const auto route = djbeat::opening(ranked, m_pairs, m_clocks, horizon, openers);
+  if (route.matches) {
+    const auto first = std::find_if(choices.begin(), choices.end(), [&](const auto &choice) {
+      const auto edge = m_pairs.at(choice.second).toArray();
+      return edge.at(0).toInt() == route.order.at(0) && edge.at(1).toInt() == route.order.at(1);
+    });
+    if (first != choices.end()) std::rotate(choices.begin(), first, first + 1);
+  }
+  for (int i = 0; i < std::min(3, int(choices.size())); ++i)
+    m_finalists.append(Finalist{choices.at(i).second, {}});
   const auto version = m_revision;
-  QTimer::singleShot(30000, this, [this, version] {
+  // Preparing a set can span several separator runs. A playing queue has
+  // a tighter budget, and urgent refills bypass this stage entirely.
+  const int budget = m_search == Search::Buffered ? 35000 : 65000;
+  QTimer::singleShot(budget, this, [this, version] {
     if (version == m_revision && m_busy && auditioning()) finishSearch();
   });
   nextAudition();
@@ -220,34 +243,71 @@ void BestMixController::nextAudition() {
   };
   QJsonObject request{{"assessmentOnly", true}, {"outgoingUrl", local(left)}, {"incomingUrl", local(right)},
                       {"outgoingDuration", m_durations.at(from)}, {"incomingDuration", m_durations.at(to)},
-                      {"intensity", m_intensity}, {"fadeSeconds", 6}, {"style", "dj"}, {"position", 0.},
-                      {"refinePass", trial.alternate ? 2 : trial.quick.isEmpty() ? 0 : 1}};
-  if (trial.alternate) request.insert("extendSection", true);
-  send(request);
+                      {"intensity", m_intensity}, {"fadeSeconds", 6}, {"style", "dj"}, {"position", 0.}};
+  const auto pair = left.value("id").toString() + '\n' + right.value("id").toString();
+  if (DjSession{}.avoidStemExchange(m_auth, pair)) request.insert("avoidStemExchange", true);
+  send(djbeat::auditionRequest(request, trial.best, trial.round));
 }
 
 void BestMixController::assess(const QJsonObject &result) {
-  if (m_finalists.first().quick.isEmpty() && result["earlyBeatmatch"].toBool()) {
-    m_finalists.first().quick = result;
+  auto trial = m_finalists.takeFirst();
+  auto edge = m_pairs.at(trial.index).toArray();
+  const auto duration = m_durations.at(edge.at(1).toInt()).toDouble();
+  const bool valid = result["refinePass"].toInt(-1) == trial.round &&
+      !readMixDiagram(result, result["duration"].toDouble(), duration).isEmpty();
+  if (!trial.round) {
+    if (valid && result["earlyBeatmatch"].toBool()) {
+      trial.best = result;
+      trial.round = 1;
+      m_finalists.prepend(std::move(trial));
+    }
     return nextAudition();
   }
-  auto trial = m_finalists.takeFirst();
-  const auto &base = trial.accepted.isEmpty() ? trial.quick : trial.accepted;
-  const double score = djbeat::evidence(base, result);
-  if (score >= 0.) {
-    auto edge = m_pairs.at(trial.index).toArray();
-    if (edge.size() == 11) edge.append(score);
-    else edge[11] = std::max(score, edge.at(11).toDouble());
-    m_pairs[trial.index] = edge;
-    qInfo() << "Playback: Auto Mix audition | from" << edge.at(0).toInt() << "| to" << edge.at(1).toInt()
-            << "| method" << result["mixMethod"].toString() << "| locked seconds" << result["lockedRun"].toDouble()
-            << "| alternate" << trial.alternate << "| score" << score;
-    // Give both songs a first turn before spending spare time on another phrase.
-    if (!trial.alternate && score < .5 && mixcomparison::separatedParts(result)) {
-      if (mixcomparison::rejection(trial.quick, result, 0.).isEmpty()) trial.accepted = result;
-      trial.alternate = true;
-      m_finalists.append(trial);
+  const auto reason = valid ? mixcomparison::rejection(trial.best, result, 0.) :
+                        result["error"].toString("invalid comparison");
+  if (valid && edge.size() == 11) edge.append(0.);
+  if (valid && reason.isEmpty()) {
+    edge[11] = std::max(0., djbeat::evidence(trial.best, result));
+    trial.best = result;
+  }
+  m_pairs[trial.index] = edge;
+  qInfo() << "Playback: Auto Mix audition | from" << edge.at(0).toInt() << "| to" << edge.at(1).toInt()
+          << "| round" << trial.round << "| tried" << result["mixMethod"].toString()
+          << "| result" << reason << "| best" << trial.best["mixMethod"].toString()
+          << "| locked seconds" << trial.best["lockedRun"].toDouble()
+          << "| loop beats" << trial.best["loopBeats"].toInt() << "| score" << edge.at(11).toDouble();
+  // Finish the phrase search together. Changing pairs evicts the
+  // worker's decoded windows and single-pair stem cache.
+  if (trial.round < 4 && !djbeat::provenRemix(edge) && trial.best["outgoingStart"].toDouble() > 12.) {
+    ++trial.round;
+    m_finalists.prepend(std::move(trial));
+  }
+  if (djbeat::provenRemix(edge) && m_search != Search::Buffered) {
+    // Once the opening is proven, spend the remaining time on the next
+    // handoff from that song. Do not expand the three-pair budget.
+    m_finalists.clear();
+    const int tried = int(std::count_if(m_pairs.cbegin(), m_pairs.cend(), [](const auto &v) {
+      return v.toArray().size() == 12;
+    }));
+    if (tried == 1) {
+      const int count = int(m_snapshot.size());
+      const int from = edge.at(1).toInt(), exclude = edge.at(0).toInt();
+      QList<int> ranked(count);
+      std::iota(ranked.begin(), ranked.end(), 0);
+      QJsonArray options;
+      for (const auto &item : m_pairs)
+        if (item.toArray().at(1).toInt() != exclude) options.append(item);
+      const auto rest = djbeat::opening(ranked, options, m_clocks, 5, {from});
+      if (rest.matches) for (int i = 0; i < m_pairs.size(); ++i) {
+        const auto candidate = m_pairs.at(i).toArray();
+        if (candidate.at(0).toInt() == from && candidate.at(1).toInt() == rest.order.at(1)) {
+          m_finalists.append(Finalist{i, {}});
+          break;
+        }
+      }
     }
+  } else if (djbeat::provenRemix(edge)) {
+    return publishSearch();
   }
   nextAudition();
 }

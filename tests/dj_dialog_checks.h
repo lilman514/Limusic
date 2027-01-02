@@ -91,7 +91,7 @@ static bool verifyDjPlaylist(QQmlEngine &engine, QTextStream &output) {
         mixReady = 1
         mixPreview = [Object.assign({}, tracks[0], {djConsidered: 64, djAnalyzed: 2, djAssessed: 1,
           djBeatmatches: 1, djAlternates: [{id:"DEFGHIJKLMN", title:"Fourth"}]}),
-          {id:"BCDEFGHIJKL", title:"Afterglow", artist:"April", djReason:"House remix"},
+          {id:"BCDEFGHIJKL", title:"Afterglow", artist:"April", djReason:"House remix", djPreviewRemix:true},
           {id:"CDEFGHIJKLM", title:"Moonlit", artist:"Vesper", djReason:"Related pick"}]
       }
       function createMix(title) { writes++ }
@@ -248,6 +248,13 @@ static bool verifyDjPlaylist(QQmlEngine &engine, QTextStream &output) {
     if (!first || !first->property("pinned").toBool() || !remove || remove->isVisible() || remove->isEnabled()) {
       output << "Missing pinned DJ starter.\n"; return false;
     }
+    list->setProperty("currentIndex", 1);
+    QMetaObject::invokeMethod(list, "forceLayout");
+    auto *next = list->property("currentItem").value<QQuickItem *>();
+    bool labeled = false;
+    if (next) for (auto *item : next->findChildren<QQuickItem *>())
+      if (item->property("text").toString() == "Stem mix found" && item->isVisible()) labeled = true;
+    if (!labeled) { output << "Missing verified stem label.\n"; return false; }
   }
   QPointer<QObject> dialog(component.createWithInitialProperties({
       {"parent", QVariant::fromValue(window.contentItem())}, {"sourceName", "Liked Songs"}, {"tracks", group}}));

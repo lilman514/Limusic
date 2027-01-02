@@ -18,6 +18,26 @@ inline bool canSeparate() {
          QFileInfo(root + "/separate.py").isFile() && QFileInfo(root + "/umxhq").isDir();
 }
 
+// A rejected render has an error header and no audio payload. It only
+// rules out one treatment, so the other finalists can still be heard.
+inline bool auditionReply(const QJsonObject &result) {
+  return result["bytes"].toInt(-1) == 0 ||
+      (!result.contains("bytes") && !result["error"].toString().isEmpty());
+}
+
+// Ask the playback scheduler for the same alternate, loop and phrase
+// requests it would make with the current winner still in place.
+inline QJsonObject auditionRequest(const QJsonObject &base, const QJsonObject &best, int round) {
+  if (!round) {
+    auto quick = base;
+    quick.insert("refinePass", 0);
+    return quick;
+  }
+  mixcomparison::Auditions search;
+  search.round = round - 1;
+  return search.next(base, best, round, 0.);
+}
+
 // Compare the same quick and refined plans as the player. Merely running the
 // separator does not establish that its parts were mixed or were audible.
 inline double evidence(const QJsonObject &quick, const QJsonObject &deep) {

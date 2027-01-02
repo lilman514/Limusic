@@ -212,7 +212,8 @@ export async function djCandidates(payload = {}, references = referenceTracks, r
     if (!discover || !profile.query) return [];
     if (!seeded) return lookup(profile.query, session);
     if (breadth < 2) return [];
-    const variants = ['club mix', 'extended mix', 'dance edit', 'bootleg'];
+    const variants = profile.variant === 'brazilian' ? ['montagem', 'funk', 'ultrafunk', 'batidao'] :
+      ['club mix', 'extended mix', 'dance edit', 'bootleg'];
     return lookup(profile.query + ' ' + variants[round % variants.length], session, [round % 2 ? 'videos' : 'songs']);
   };
   const [library, related, edits, ...catalog] = await Promise.allSettled([

@@ -91,3 +91,18 @@ test('profiles are bounded summaries and never turn arbitrary text into a query'
   assert.ok(result.score > 0.9 && result.score <= 1);
   assert.deepEqual(soundMatch(soundProfile([]), {}), { score: 0, conflict: false, reason: '' });
 });
+
+test('recurring Brazilian edit markers outweigh speed labels without classifying generic funk or lone outliers', () => {
+  const rows = ['Montagem Azul', 'MTG Brilho (Slowed)', 'O Batidão', 'Fast (Slowed)', 'B (Slowed)',
+    'C (Slowed)', 'Funk', 'Night', 'Drive', 'Pulse'].map((title, id) => ({ title, id: String(id) }));
+  const profile = soundProfile(rows);
+  assert.equal(profile.query, 'brazilian phonk');
+  assert.equal(soundProfile([{ title: 'Montagem Sol (Slowed)' }]).style, 'slowed');
+  assert.equal(soundProfile([{ title: 'Signal (Slowed)', genre: 'Phonk' }]).style, 'phonk');
+  assert.equal(soundProfile([{ title: 'Funk Song' }, { title: 'Uptown Funk' }]).query, '');
+  assert.equal(soundProfile([rows[0], rows[0], ...rows.slice(3)]).style, 'slowed');
+  assert.ok(soundMatch(profile, { title: 'Phonk edit' }).score >= .5);
+  assert.ok(soundMatch(profile, { title: 'MTG Norte' }).score >= .5);
+  assert.ok(soundMatch(profile, { title: 'Acoustic' }).conflict);
+  assert.ok(soundMatch(profile, { title: 'Ordinary (Slowed)' }).score < .5);
+});

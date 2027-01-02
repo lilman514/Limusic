@@ -90,7 +90,8 @@ export function rankForSource({ candidates, originals, anchors, profile, evidenc
     const consensus = hit.original > 1;
     if (!home) {
       if (match.conflict) continue;
-      if (profile.specific && match.score < .5 && !(consensus && match.score >= .25)) continue;
+      const supported = match.sparse && (hit.nearby || (consensus && hit.rank >= .55));
+      if (profile.specific && match.score < .5 && !(consensus && match.score >= .25) && !supported) continue;
       if (profile.remix && !profile.specific && match.score < .3 && !consensus) continue;
       if (!direct && !hit.nearby && match.score < .5 && !(genre && row.djLiked)) continue;
       if (!consensus && anchors.length >= 3 && !row.djLiked && hit.rank < .38 && match.score < .5) continue;

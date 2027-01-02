@@ -50,7 +50,7 @@ QString artistOf(const QVariantMap &track) {
 
 void removeContext(QVariantMap &track) {
   for (const auto key : {"djAnchors", "djSingleSong", "djGenres", "djReason", "djExcluded", "djConsidered",
-                         "djAnalyzed", "djEntry", "djExit", "djMeasured", "djAlternates", "djBeatmatches", "djAssessed"})
+                         "djAnalyzed", "djEntry", "djExit", "djPreviewRemix", "djMeasured", "djAlternates", "djBeatmatches", "djAssessed"})
     track.remove(key);
 }
 

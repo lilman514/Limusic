@@ -59,8 +59,7 @@ Popup {
         page = key
     }
     function play(items, fixed) {
-        if (fixed ? items.length && OrchardPlayback.startDjSession(items, false, true) : OrchardLibrary.startDjPreview())
-            close()
+        if (fixed ? items.length && OrchardPlayback.startDjSession(items, false, true) : OrchardLibrary.startDjPreview()) close()
         else message = (!fixed && OrchardLibrary.mixStatus) || qsTr("Couldn’t start this set. Check your connection and playback device.")
     }
     function findSongs() {
@@ -220,7 +219,7 @@ Popup {
                 : root.page === "import" ? qsTr("Review %1 songs before saving this set locally.").arg(root.rows.length)
                 : root.page === "session" ? qsTr("%1 songs · Save the played tracks and current queue in order.").arg(root.rows.length)
                 : root.reviewing && root.showPool ? qsTr("Suggestions · Auto Mix checks these as the queue grows.")
-                : root.reviewing ? (root.ready ? qsTr("Opening sequence · %1 verified up next").arg(root.ready) : qsTr("Starting song · No verified transition yet"))
+                : root.reviewing ? (root.ready ? qsTr("%1 verified up next · Searching continues during playback").arg(root.ready) : qsTr("Starting song · No verified transition yet"))
                 : root.singleSong ? qsTr("Start with %1. Find more songs with a similar sound.").arg(root.sourceName)
                 : root.tracks.length ? qsTr("Find songs that fit %1. Your likes help narrow the picks.").arg(root.sourceName)
                 : qsTr("Start with your liked songs. Auto Mix looks for early beatmatches as you listen.")
@@ -349,7 +348,8 @@ Popup {
                     font.pixelSize: 11
                     color: root.accent
                     Layout.maximumWidth: Math.min(168, song.width * 0.38)
-                    text: root.reviewing && !root.showPool ? (song.index ? qsTr("Beatmatched") : qsTr("First song"))
+                    text: root.reviewing && !root.showPool ? (!song.index ? qsTr("First song")
+                        : song.modelData.djPreviewRemix ? qsTr("Stem mix found") : qsTr("Beatmatched"))
                         : song.modelData.djReason || (song.modelData.djLiked ? qsTr("Liked")
                         : song.modelData.djSource === "suggestion" ? qsTr("Suggested")
                         : song.modelData.djSource === "playlist" ? qsTr("Playlist") : "")

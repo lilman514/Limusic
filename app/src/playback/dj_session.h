@@ -32,6 +32,7 @@ struct DjSession {
     QString anchor;
     ScanSettings settings;
     double score{};
+    bool remix{}, comparing{};
   } contender;
   bool backgroundRetry{false};
   QVariantList standby;

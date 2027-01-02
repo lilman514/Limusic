@@ -92,8 +92,26 @@ void PlaybackRecoveryTest::djBeatOrder() {
                {"energyFit", .84}, {"stemMix", true}, {"separator", "umxhq"}, {"stemMs", 1250},
                {"mixMethod", "live_remix"}, {"lockedRun", 5.}, {"lockedOverlap", 5.},
                {"stemAffinity", .85}, {"drumsAt", 1.}, {"musicAt", 5.}, {"sharedBeats", 11}};
+  QVERIFY(djbeat::auditionReply({{"error", "Loop energy mismatch"}}));
+  QVERIFY(djbeat::auditionReply({{"bytes", 0}}));
+  QVERIFY(!djbeat::auditionReply({{"bytes", 4096}, {"error", "unexpected payload"}}));
+  QVERIFY(!djbeat::auditionReply({}));
   const auto verifiedRemix = djbeat::evidence(quick, deep);
+  auto alternate = quick;
+  alternate.insert("cuePass", 2);
+  const auto loopRequest = djbeat::auditionRequest({{"assessmentOnly", true}}, alternate, 3);
+  QCOMPARE(loopRequest["bestCuePass"].toInt(), 2);
+  QCOMPARE(loopRequest["loopBars"].toInt(), 4);
+  QVERIFY(loopRequest["assessmentOnly"].toBool());
+  QVERIFY(!djbeat::auditionRequest({{"avoidStemExchange", true}}, alternate, 3).contains("loopBars"));
+  QVERIFY(!djbeat::auditionRequest({}, alternate, 4).contains("loopBars"));
   QVERIFY(verifiedRemix > .8);
+  auto uncertain = deep;
+  uncertain.remove("drumsAt");
+  uncertain.remove("musicAt");
+  uncertain.insert("stemAffinity", 0.);
+  uncertain.insert("lockedRun", 1.72);
+  QVERIFY(djbeat::evidence(quick, uncertain) < .70);
   auto carry = deep;
   carry.remove("drumsAt");
   carry.remove("musicAt");
@@ -136,6 +154,37 @@ void PlaybackRecoveryTest::djBeatOrder() {
   const QJsonArray exits{early(0, 1, 17), early(0, 2, 13), early(0, 3, 7)};
   QCOMPARE(djbeat::chain(base, exits, clocks, 1).order, QList<int>({2}));
   QVERIFY(djbeat::chain(base, {early(0, 1, 2), early(1, 2), pair(0, 3)}, {}, 4).order.isEmpty());
+
+  // A lower forecast can win after the mixer verifies a sustained arrangement.
+  const QList<int> ranked{0, 1, 2};
+  const QJsonArray forecast{0, 1, 140, 16, true, 14, 20, .95, true, .94, .97};
+  QJsonArray proven{2, 3, 140, 16, true, 9, 16, .5, false, .65, .4, .70};
+  QVERIFY(djbeat::openingQuality(forecast, 3) > djbeat::openingQuality(proven, 3));
+  QCOMPARE(djbeat::opening(ranked, {forecast, proven}, {}, 6, {0, 2}).order, QList<int>({2, 3}));
+  QCOMPARE(djbeat::opening(ranked, {forecast, proven}, {}, 6, {0}).order, QList<int>({0, 1}));
+  proven[0] = 0;
+  QCOMPARE(djbeat::chain(ranked, {forecast, proven}, {}, 1).order, QList<int>{2});
+  proven[11] = .69;
+  QCOMPARE(djbeat::chain(ranked, {forecast, proven}, {}, 1).order, QList<int>{0});
+  proven[11] = .95;
+  proven[5] = 2.;
+  QCOMPARE(djbeat::chain(ranked, {forecast, proven}, {}, 1).order, QList<int>{0});
+
+  // Look ahead without promising the extra song or revisiting an opener.
+  const QJsonArray fork{early(0, 1), early(0, 2), early(2, 3)};
+  QCOMPARE(djbeat::chain(ranked, fork, {}, 1).order, QList<int>{1});
+  QCOMPARE(djbeat::opening(ranked, fork, {}, 2, {0}).order, QList<int>({0, 2, 3}));
+  const QJsonArray loop{early(1, 2), early(2, 1), early(2, 3)};
+  QCOMPARE(djbeat::opening(ranked, loop, {}, 6, {1}).order, QList<int>({1, 2, 3}));
+  QVERIFY(djbeat::opening(ranked, loop, {}, 6, {0}).order.isEmpty());
+  QJsonArray connected;
+  for (int i = 0; i < 7; ++i) connected.append(early(i, i + 1));
+  const QList<int> seven{0, 1, 2, 3, 4, 5, 6};
+  const auto opening = djbeat::opening(seven, connected, {}, 6, {0});
+  QCOMPARE(opening.matches, 6);
+  QCOMPARE(opening.order, seven);
+  QCOMPARE(djbeat::opening(seven, connected, {}, 2, {0}).order, QList<int>({0, 1, 2}));
+  QVERIFY(djbeat::opening(seven, connected, {}, 0, {0}).order.isEmpty());
 
   // Playlist sorting must never filter a missing track or collapse a duplicate.
   const QStringList playlist{"playing", "A", "B", "missing", "A", "D"};

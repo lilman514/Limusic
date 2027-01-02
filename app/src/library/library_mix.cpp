@@ -193,7 +193,12 @@ void LibraryActions::analyzeDjPreview(QVariantList rows) {
     if (m_djScan != scan || !scan->mix.busy()) return;
     if (scan->mix.auditioning()) {
       scan->deadline.stop();
-      m_mixStatus = tr("Comparing the best transitions with local AI stems…");
+      switch (scan->mix.auditionRound()) {
+        case 2: m_mixStatus = tr("Comparing alternate entrances…"); break;
+        case 3: m_mixStatus = tr("Checking instrumental loops and vocal timing…"); break;
+        case 4: m_mixStatus = tr("Trying a different section of the song…"); break;
+        default: m_mixStatus = tr("Comparing the best transitions with local AI stems…"); break;
+      }
       emit mixChanged();
       return;
     }
@@ -264,38 +269,18 @@ void LibraryActions::publishDjPreview(QVariantList rows, const QString &error) {
       (rows.isEmpty() || rows.constFirst().toMap().value("id").toString() != m_mixSeedId)) {
     m_mixStatus = tr("The starting song is unavailable. Choose another song.");
   } else if (rows.size() >= 2) {
-    // A collection can open with a measured match. A hand-picked song always stays first.
-    int opener = 0;
     const auto context = rows.constFirst().toMap();
-    if (m_mixSeedId.isEmpty() && !context.value("djSingleSong").toBool()) {
-      double best = -100.;
-      for (const auto &item : pairs) {
-        const auto edge = item.toArray();
-        const int from = edge.at(0).toInt();
-        const auto song = rows.at(from).toMap();
-        if (song.value("djSource") != context.value("djSource")) continue;
-        const auto next = clocks.at(edge.at(1).toInt()).toArray();
-        if (next.at(1).toDouble() <= 0 || next.at(3).toDouble() < .61) continue;
-        const double score = djbeat::openingQuality(edge, int(rows.size()) - 1);
-        if (score > best) { opener = from; best = score; }
-      }
+    const bool collection = m_mixSeedId.isEmpty() && !context.value("djSingleSong").toBool();
+    QList<int> ranked, openers{0};
+    for (int i = 1; i < rows.size(); ++i) {
+      ranked.append(i - 1);
+      if (collection && rows.at(i).toMap().value("djSource") == context.value("djSource"))
+        openers.append(i);
     }
-    // Put only a contiguous chain from the chosen opener in the ready section.
-    QList<int> ranked;
-    for (int i = 1; i < rows.size(); ++i) ranked.append(i - 1);
-    QJsonArray directed;
-    for (const auto &item : pairs) {
-      auto edge = item.toArray();
-      if (edge.at(1).toInt() == opener) continue;
-      if (edge.at(0).toInt() == opener) edge[0] = 0;
-      else if (edge.at(0).toInt() == 0) continue;
-      directed.append(edge);
-    }
-    // Keep the opening short so the next decisions can compare fresh songs while this set plays.
-    const auto chain = djbeat::chain(ranked, directed, clocks, qMin(2, m_mixTarget - 1));
-    m_mixReady = chain.order.size();
-    QList<int> order{opener};
-    for (int index : chain.order) order.append(index + 1);
+    const auto route = djbeat::opening(ranked, pairs, clocks, qMin(6, m_mixTarget - 1), openers);
+    m_mixReady = route.matches;
+    QList<int> order = route.order.isEmpty() ? QList<int>{0} : route.order;
+    const int opener = order.first();
     for (int i = 0; i < rows.size() && order.size() < m_mixTarget; ++i)
       if (!order.contains(i)) order.append(i);
     QVariantList picks, alternates;
@@ -310,6 +295,15 @@ void LibraryActions::publishDjPreview(QVariantList rows, const QString &error) {
       }
       row.remove("djEntry");
       row.remove("djExit");
+      row.remove("djPreviewRemix");
+      if (!picks.isEmpty() && picks.size() <= m_mixReady) {
+        const int from = order.at(picks.size() - 1);
+        for (const auto &item : pairs) {
+          const auto edge = item.toArray();
+          if (edge.at(0).toInt() == from && edge.at(1).toInt() == i && djbeat::provenRemix(edge))
+            row.insert("djPreviewRemix", true);
+        }
+      }
       if (measured.contains(i)) ++analyzed;
       row.insert("djMeasured", measured.contains(i));
       picks.append(row);

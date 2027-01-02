@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+const slowed = /\b(?:slowed|slow ?mo|daycore)\b/;
+const speedLabels = new RegExp(slowed, 'g');
 const styles = [
   ['nightcore', /\bnight ?core\b/],
+  ['phonk', /\bphonk\b/],
   ['sped up', /\bspee?d ?up\b/],
-  ['slowed', /\b(?:slowed|slow ?mo|daycore)\b/],
+  ['slowed', slowed],
   ['acoustic', /\b(?:acoustic|unplugged|stripped back|piano version)\b/],
   ['hardstyle', /\b(?:hard ?style|raw ?style|hard dance)\b/],
   ['hardcore', /\b(?:frenchcore|gabber|happy hardcore)\b/],
@@ -15,7 +18,6 @@ const styles = [
   ['jersey club', /\bjersey club\b/],
   ['breakbeat', /\bbreak ?beat\b/],
   ['amapiano', /\bamapiano\b/],
-  ['phonk', /\bphonk\b/],
   ['lo-fi', /\blo ?fi\b/],
   ['trance', /\b(?:psy ?trance|uplifting trance|vocal trance)\b/],
   ['disco', /\bnu ?disco\b/]
@@ -78,6 +80,9 @@ function bpmOf(track, text) {
   return 0;
 }
 
+const brazilianEdit = /\b(?:brazilian (?:funk|phonk)|funk (?:brasileiro|mandelao|carioca)|ultrafunk|batidao)\b/;
+const montage = /^(?:montagem|mtg) \S/;
+
 function describe(track) {
   const tags = [track.genre, track.genres, track.tags, track.mixGenre].map(list).join(' ');
   const raw = [track.title, track.album?.name || track.album].filter(v => typeof v === 'string');
@@ -86,12 +91,18 @@ function describe(track) {
   const labels = parts.flatMap(group => group.slice(1));
   const versions = parts.flat().filter(v => version.test(v)).join(' | ');
   const artist = [list(track.artist), list(track.artists)].join(' ');
-  const style = treatment(tags, text, versions, labels);
+  let style = treatment(tags, text, versions, labels);
+  const underlying = style === 'slowed' ?
+    treatment(tags.replace(speedLabels, ''), text.replace(speedLabels, ''), versions, labels) : style;
+  if (underlying === 'phonk') style = underlying;
   const remix = edited.test(text) || edited.test(tags);
   const source = first(sources, tags) || first(sources, style ? text : versions);
+  const brazilian = underlying === 'phonk' || (!underlying && !source) ?
+    brazilianEdit.test(text + ' ' + tags) || raw.some(value => montage.test(words(value))) : false;
   const hint = !source && first(artistHints, artist + ' ' + (style || remix ? words(track.title) : ''));
   const variant = style === 'house' ? houseVariant.exec(text + ' ' + tags)?.[1] : '';
-  return { style, variant: variant || '', source: source || hint || '', hinted: Boolean(hint), remix,
+  return { style, variant: variant || '', source: source || hint || '', hinted: Boolean(hint), remix, brazilian,
+    sparse: !underlying && !source && !tags.trim(),
     original: /\b(?:original mix|original version|album version)\b/.test(text), bpm: bpmOf(track, text) };
 }
 
@@ -129,9 +140,13 @@ export function soundProfile(tracks) {
     if (key) seen.add(key);
     rows.push(describe(track));
   }
-  const style = dominant(rows, 'style');
-  const anchors = style ? rows.filter(row => row.style === style) : rows;
-  const variant = dominant(anchors, 'variant');
+  // A speed label alone is weak evidence beside recurring genre cues.
+  const tagged = rows.filter(row => row.brazilian);
+  const family = rows.map(row => ({ style: row.brazilian ? 'phonk' : row.style === 'slowed' ? '' : row.style }));
+  const phonk = dominant(family, 'style') === 'phonk' && (tagged.length >= 2 || rows.some(row => row.style === 'phonk'));
+  const style = phonk ? 'phonk' : dominant(rows, 'style');
+  const anchors = style ? rows.filter(row => row.style === style || (phonk && row.brazilian)) : rows;
+  const variant = phonk && tagged.length >= anchors.length / 2 ? 'brazilian' : dominant(anchors, 'variant');
   const source = dominant(anchors, 'source');
   const hinted = Boolean(source) && anchors.every(row => row.source !== source || row.hinted);
   const remix = anchors.length > 0 && anchors.filter(row => row.remix).length >= anchors.length / 2;
@@ -146,9 +161,11 @@ function sameFamily(style, other) {
 
 export function soundMatch(profile, track) {
   const row = describe(track || {});
-  const exact = profile.style && row.style === profile.style;
+  const brazilian = profile.style === 'phonk' && profile.variant === 'brazilian' && row.brazilian;
+  const sparse = profile.style === 'phonk' && !profile.remix && !brazilian && row.sparse;
+  const exact = profile.style && (row.style === profile.style || brazilian);
   const related = sameFamily(profile.style, row.style);
-  const conflictingStyle = profile.specific && row.style && !exact && !related;
+  const conflictingStyle = profile.specific && row.style && !exact && !related && !sparse;
   if (conflictingStyle || (profile.remix && row.original && !row.remix))
     return { score: 0, conflict: true, reason: '' };
 
@@ -158,10 +175,10 @@ export function soundMatch(profile, track) {
   let score = 0;
   if (exact || related) {
     score += exact ? 0.64 : 0.52;
-    const variant = row.variant && row.variant === profile.variant;
+    const variant = brazilian || (row.variant && row.variant === profile.variant);
     if (variant) score += 0.08;
     else if (profile.variant && row.variant) score -= 0.08;
-    reasons.push(variant ? row.variant + ' house' : row.style);
+    reasons.push(variant ? profile.variant + ' ' + profile.style : row.style);
     if (commonSource) score += inferred ? 0.15 : 0.23;
     else if (profile.source && row.source) score -= inferred ? 0.06 : 0.2;
   } else if (commonSource) {
@@ -179,5 +196,6 @@ export function soundMatch(profile, track) {
       reasons.push('close tempo');
     } else if (distance > 0.18) score *= 0.73;
   }
-  return { score: Math.max(0, Math.min(1, score)), conflict: false, reason: reasons.join(' · ') };
+  return { score: Math.max(0, Math.min(1, score)), conflict: false, reason: reasons.join(' · '),
+    ...(sparse ? { sparse: true } : {}) };
 }

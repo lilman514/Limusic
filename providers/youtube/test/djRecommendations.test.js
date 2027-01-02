@@ -333,3 +333,38 @@ test('sparse recommendations need independent, source-linked radio evidence as t
   assert.deepEqual((await load(true)).map(t => t.id), [next.id]);
   assert.deepEqual(await load(false), []);
 });
+
+test('a phonk set keeps its sound through refills and requires independent radio support for untagged edits', async () => {
+  const tracks = ['Montagem Um', 'MTG Dois (Slowed)', 'No Batidão', 'Montagem Três', 'UltraFunk', 'A (Slowed)',
+    'B (Slowed)', 'C (Slowed)', 'D (Slowed)', 'E (Slowed)', 'F (Slowed)', 'G (Slowed)', 'H', 'I']
+    .map((title, i) => track(900 + i, title, 'Source ' + i));
+  const sparse = track(1000, 'Miragem', 'Later');
+  const speed = track(1001, 'Luzes (Slowed)', 'New');
+  const plain = track(1002, 'Unknown (Slowed)', 'Other');
+  const tagged = track(1003, 'Pulse (Phonk)', 'Pulse');
+  const acoustic = track(1005, 'Tone (Acoustic) (Slowed)', 'Guitar');
+  const query = [];
+  const search = async q => { query.push(q); return [tagged, plain, unrelated]; };
+  const radio = async ({ videoId }) => [sparse, speed, cut, acoustic, unrelated, ...(videoId === tracks[0].id ? [plain, plain] : [])];
+  const initial = await djCandidates({ tracks, discover: true, includeLikes: true }, empty,
+    radio, async () => [plain], search);
+  assert.deepEqual(query, ['brazilian phonk']);
+  assert.ok(initial.some(t => t.id === sparse.id && t.djSource === 'suggestion'));
+  assert.ok(initial.some(t => t.id === speed.id));
+  assert.ok(initial.some(t => t.id === tagged.id));
+  assert.ok(!initial.some(t => [plain.id, cut.id, acoustic.id, unrelated.id].includes(t.id)));
+  const anchors = initial[0].djAnchors;
+  const input = { anchors, seed: tagged, djRound: 2, djBreadth: 3, includeLikes: false,
+    discover: true, excludeIds: initial.map(t => t.id) };
+  const next = track(1004, 'Rio', 'Latest');
+  const loaded = await djCandidates(input, empty, async () => [next, cut, unrelated], empty, search);
+  assert.deepEqual(loaded.map(t => t.id), [next.id]);
+  assert.equal(query[1], 'brazilian phonk ultrafunk');
+  const filtered = await djCandidates({ ...input, genres: ['House'] }, empty, async () => [next], empty, search);
+  assert.deepEqual(filtered, []);
+  let requests = 0;
+  const blocked = async () => { requests++; return []; };
+  const privateSet = await djCandidates({ tracks, discover: false }, empty, blocked, empty, blocked);
+  assert.ok(privateSet.length && privateSet.every(t => t.djSource === 'playlist'));
+  assert.equal(requests, 0);
+});

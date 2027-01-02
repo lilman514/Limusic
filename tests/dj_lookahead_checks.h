@@ -78,6 +78,31 @@ void PlaybackRecoveryTest::djLookahead() {
   QVERIFY(!p.queue().contains(rejected));
   QVERIFY(p.m_dj.contender.song.isEmpty());
 
+  // A buffered set can hold a simple option and check a fresh batch.
+  QVERIFY(p.startPreparedDjSession(songs, true, false, 2));
+  const auto fallback = p.bestMix()->snapshot().first().toMap();
+  finish({edge(0, 1, .33)});
+  QCOMPARE(p.m_dj.contender.song, fallback);
+  QCOMPARE(p.queue(), opening.mid(0, 2));
+  p.m_dj.retry = 0;
+  p.refillDjQueue();
+  QVERIFY(p.bestMix()->busy());
+  QCOMPARE(p.bestMix()->anchorId(), "song-2");
+  const auto remix = p.bestMix()->snapshot().first().toMap();
+  QVERIFY(remix != fallback);
+  finish({edge(0, 1, .90)});
+  p.m_dj.retry = 0;
+  p.refillDjQueue();
+  QCOMPARE(p.queue(), opening.mid(0, 2) + QVariantList{remix});
+  QVERIFY(p.startPreparedDjSession(songs, true, false, 2));
+  finish({edge(0, 1, .33)});
+  p.m_dj.retry = 0;
+  p.refillDjQueue();
+  finish({});
+  p.m_dj.retry = 0;
+  p.refillDjQueue();
+  QCOMPARE(p.queue(), opening.mid(0, 2) + QVariantList{fallback});
+
   // A queue edit invalidates both the hidden match and an outstanding search.
   QVERIFY(p.startPreparedDjSession(songs.mid(0, 11), true, false, 8));
   finish({edge(0, 1, .8)});
@@ -126,8 +151,19 @@ void PlaybackRecoveryTest::djSearchRecordings() {
   Session session;
   auto &p = session.playback;
   QVariantList rows;
-  loadDjRecordings(path, rows, 18);
-  QVERIFY(rows.size() >= 4);
+  const auto pair = qEnvironmentVariable("LIMUSIC_DJ_CHECK_PAIR").split(',', Qt::SkipEmptyParts);
+  loadDjRecordings(path, rows, pair.isEmpty() ? 18 : 50);
+  if (!pair.isEmpty()) {
+    QCOMPARE(pair.size(), 2);
+    QVariantList chosen;
+    for (const auto &index : pair)
+      for (const auto &row : std::as_const(rows))
+        if (row.toMap().value("index").toInt() == index.toInt()) chosen.append(row);
+    QCOMPARE(chosen.size(), 2);
+    rows = chosen;
+  } else {
+    QVERIFY(rows.size() >= 4);
+  }
   const auto seed = rows.takeFirst().toMap();
   auto *mix = p.bestMix();
   bool auditioned = false;
@@ -140,16 +176,19 @@ void PlaybackRecoveryTest::djSearchRecordings() {
   QTRY_VERIFY_WITH_TIMEOUT(!mix->busy(), 100000);
   QCOMPARE(completed.size(), 1);
   QVERIFY(mix->error().isEmpty());
-  int choices = 0, heard = 0;
+  int choices = 0, heard = 0, remixes = 0;
   for (const auto &item : mix->djPairs()) {
     const auto edge = item.toArray();
     QVERIFY(edge.size() == 11 || edge.size() == 12);
     if (!djbeat::viable(edge, mix->djClocks(), int(rows.size()))) continue;
     ++choices;
     if (edge.size() == 12) ++heard;
+    if (djbeat::provenRemix(edge)) ++remixes;
   }
   qInfo() << "Local Auto Mix comparison" << choices << "verified links," << heard << "AI trials";
-  QVERIFY(heard <= 2);
+  QVERIFY(heard <= 3);
+  qInfo() << "Confirmed stem arrangements" << remixes;
+  if (qEnvironmentVariableIsSet("LIMUSIC_DJ_REQUIRE_REMIX")) QVERIFY(remixes > 0);
   if (qEnvironmentVariableIsSet("LIMUSIC_DJ_REQUIRE_STEMS")) QVERIFY(auditioned && heard > 0);
   QVERIFY(invocations.isEmpty());
   mix->resetSession();

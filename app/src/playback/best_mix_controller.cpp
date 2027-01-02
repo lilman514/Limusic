@@ -85,8 +85,11 @@ QString BestMixController::cachedAudio(const QString &id) const {
 void BestMixController::trimCache() const {
   const QDir dir(m_cacheDir);
   const auto files = dir.entryInfoList({"*.audio"}, QDir::Files | QDir::NoSymLinks, QDir::Time);
-  qint64 retained = 0;
+  // Avoid re-fetching the same outgoing song on every widening pass.
+  const auto anchor = cachePath(anchorId());
+  qint64 retained = QFileInfo(anchor).size();
   for (const auto &file : files) {
+    if (file.absoluteFilePath() == anchor) continue;
     retained += file.size();
     if (retained > 256LL * 1024 * 1024) QFile::remove(file.absoluteFilePath());
   }

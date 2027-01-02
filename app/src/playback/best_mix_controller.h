@@ -62,6 +62,7 @@ public:
   enum class Source { Library, LocalOnly };
   enum class Search { Quick, Preview, Collection, Buffered };
   bool auditioning() const { return !m_finalists.isEmpty(); }
+  int auditionRound() const { return auditioning() ? m_finalists.first().round : 0; }
   void finishSearch();
   QString anchorId() const { return m_current.value("id").toString(); }
   bool djOrdering() const { return m_orderQueue; }
@@ -124,8 +125,8 @@ private:
   Search m_search{Search::Quick};
   struct Finalist {
     int index;
-    QJsonObject quick, accepted;
-    bool alternate{false};
+    QJsonObject best;
+    int round{0};
   };
   QList<Finalist> m_finalists;
   QJsonObject m_partial;

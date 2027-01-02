@@ -256,47 +256,72 @@ inline Result reorder(const QStringList &ids, const QJsonArray &pairs, const QJs
   return path;
 }
 
-// Only edges verified by the playback worker can extend the live queue.
-inline Result chain(const QList<int> &ranked, const QJsonArray &pairs, const QJsonArray &clocks, int limit) {
-  struct Link { int to; double score; bool assessed; };
-  struct Path { QList<int> order; double score; };
+inline bool provenRemix(const QJsonArray &row) {
+  return row.size() == 12 && row.at(11).toDouble() >= .70;
+}
+
+// Indices include the opener, just as they do in the worker's pair list.
+inline Result opening(const QList<int> &ranked, const QJsonArray &pairs, const QJsonArray &clocks,
+                      int limit, const QList<int> &openers) {
+  struct Link { int to; double score; bool remix; };
+  struct Path { QList<int> order; double score; bool remix; };
+  const auto better = [](const Path &a, const Path &b) {
+    if (a.remix != b.remix) return a.remix;
+    if (a.score != b.score) return a.score > b.score;
+    return a.order < b.order;
+  };
   const int size = int(ranked.size());
+  limit = std::min(limit, size);
+  if (limit < 1) return {};
   std::vector<std::vector<Link>> edges(size + 1);
   for (const auto &item : pairs) {
-    auto row = item.toArray();
+    const auto row = item.toArray();
     if (!viable(row, clocks, size)) continue;
-    const int from = row.at(0).toInt(-1), to = row.at(1).toInt(-1);
+    const int from = row.at(0).toInt(), to = row.at(1).toInt();
     const int rank = ranked.indexOf(to - 1);
     if (rank < 0) continue;
-    edges[from].push_back({to, quality(row) - .35 * rank / size, row.size() >= 11});
+    edges[from].push_back({to, quality(row) - .35 * rank / size, provenRemix(row)});
   }
-  std::vector<Path> front{{{}, 0.}};
-  Path winner{{}, -100.};
-  for (int n = 0; n < limit; ++n) {
+  std::vector<Path> front;
+  for (const int opener : openers)
+    if (opener >= 0 && opener <= size && !edges[opener].empty())
+      front.push_back({{opener}, -.025 * opener, false});
+  Path winner{{}, 0., false};
+  // Look one link beyond the promised queue so a close choice can avoid a dead end.
+  for (int n = 0; n < std::min(size, limit + 1); ++n) {
     std::vector<Path> candidates;
     for (const auto &path : front) {
-      const int from = path.order.isEmpty() ? 0 : path.order.last() + 1;
-      for (const auto &link : edges[from]) {
-        if (path.order.contains(link.to - 1)) continue;
+      for (const auto &link : edges[path.order.last()]) {
+        if (path.order.contains(link.to)) continue;
         auto route = path;
-        route.order.append(link.to - 1);
-        // A long chain of marginal joins must not crowd out a strong first pair.
-        route.score += link.assessed ? (n ? .35 * std::clamp(link.score / 2., 0., 1.) / n : link.score)
-                                    : 1. + link.score / (1 + .25 * n);
-        if (route.score > winner.score) winner = route;
+        route.order.append(link.to);
+        if (!n) {
+          route.remix = link.remix;
+          route.score += link.score;
+        } else {
+          // The first continuation is worth more than distant options.
+          route.score += (n == 1 ? .25 : 0.) + (.07 + .28 * std::clamp(link.score / 2., 0., 1.)) / n;
+        }
+        if (winner.order.isEmpty() || better(route, winner)) winner = route;
         candidates.push_back(std::move(route));
       }
     }
     if (candidates.empty()) break;
     const int keep = std::min(48, int(candidates.size()));
-    std::partial_sort(candidates.begin(), candidates.begin()+keep, candidates.end(),
-                      [](const Path &a, const Path &b) {
-      if (a.score != b.score) return a.score > b.score;
-      return a.order < b.order;
-    });
+    std::partial_sort(candidates.begin(), candidates.begin() + keep, candidates.end(), better);
     candidates.resize(keep);
     front = std::move(candidates);
   }
-  return {winner.order, int(winner.order.size())};
+  if (winner.order.isEmpty()) return {};
+  if (winner.order.size() > limit + 1) winner.order.resize(limit + 1);
+  return {winner.order, int(winner.order.size()) - 1};
+}
+
+inline Result chain(const QList<int> &ranked, const QJsonArray &pairs, const QJsonArray &clocks, int limit) {
+  auto path = opening(ranked, pairs, clocks, limit, {0});
+  if (path.order.isEmpty()) return {};
+  path.order.removeFirst();
+  for (int &index : path.order) --index;
+  return path;
 }
 } // namespace djbeat
