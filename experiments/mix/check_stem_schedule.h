@@ -77,6 +77,37 @@ void checkStemSchedule(Require require) {
     require(both.drums>=2. && both.drums<center && both.music>center && both.music<=5.,
             "scheduled a missing pickup or a silent backing tail");
     require(repeat.drums==both.drums && repeat.music==both.music,"non-deterministic stem schedule");
+    prepare(0.,8.);
+    auto pickup=plan;
+    pickup.beats=8;
+    pickup.layerIntro=true;
+    pickup.bassSwap=5.5;
+    constexpr double exchange=6., lock=4.;
+    const auto audition=[&] {
+        return staggered(a,b,first.drums,second.drums,first,second,edge,edge,pair,pickup,
+                         lock,7.9,exchange,beat,lock,0,report,[](const Slice &,const Slice &){return 0.;});
+    };
+    const auto prefixed=audition();
+    require(std::any_of(prefixed.begin(),prefixed.end(),[](const Stagger &s) {
+        return s.swap.drums==4.5 && s.swap.music==7.5;
+    }),"pickup shortened the shared clock");
+    report.leadSwap=7.2;
+    report.vocalIn=7.4;
+    pair.delayed=true;
+    report.outgoingVoiceMeasured=true;
+    require(audition().empty(),"silent lead gave permission for an early backing");
+    for (int i=4*rate;i<7*rate;++i) {
+        const float voice=float(.1*std::sin(2.*std::numbers::pi*420*i/rate));
+        first.voice[i]={voice,voice};
+        a[i].left+=voice;
+        a[i].right+=voice;
+    }
+    const auto late=audition();
+    require(late.size()==1 && late.front().swap.drums==exchange && late.front().swap.music>=lock &&
+            late.front().swap.music<=exchange-2*beat,"missing isolated vocal over incoming backing");
+    report.outgoingVoiceMeasured=false;
+    require(audition().empty(),"unconfirmed vocal gate admitted a deferred pickup");
+    pair.delayed=false;
     report.deepMix=false;
     require(propose().empty(),"ran stem search for a quick mix");
     report.deepMix=true;

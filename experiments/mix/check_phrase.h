@@ -25,6 +25,21 @@ inline bool checkPhrase() {
     const auto hint=[](double t) {
         return QJsonObject{{"incomingPhrases",QJsonArray{QJsonValue(QJsonArray{t,t+1.,1.,1.})}}};
     };
+    {
+        auto pickup=drop::bracket(20.,16.,.5,.5,4,4);
+        pickup.layerIntro=true;
+        pickup.start-=5.; pickup.cue-=5.; pickup.duration+=5.;
+        pickup.leftSpan+=5.; pickup.rightSpan+=5.; pickup.bassSwap+=5.;
+        const auto core=phrase::sharedBars(pickup);
+        if (core.layerIntro || core.start+core.leftSpan!=pickup.start+pickup.leftSpan ||
+            core.cue+core.duration!=pickup.cue+pickup.duration ||
+            core.bassSwap+core.start!=pickup.bassSwap+pickup.start) return false;
+        auto singer=b, clutter=b;
+        for (int i=16*8;i<18*8;++i) { singer.slices[i].voice=.7; clutter.slices[i].voice=.8; }
+        if (phrase::loopFit(b,singer,16.,16.,.5,.5)<=phrase::loopFit(b,b,16.,16.,.5,.5)) return false;
+        const auto gap=phrase::complement(singer,b,16.,16.,.5,.5,4,4);
+        if (gap<.9 || phrase::complement(singer,clutter,16.,16.,.5,.5,4,4)>=gap) return false;
+    }
     auto p=base;
     if (phrase::recurrence(b,12.,.5)!=0. || phrase::select(p,hint(20.),a,b,0) || p.cue!=base.cue) return false;
     for (int t:{12,20}) for (int i=0;i<8;++i) b.slices[t*8+i].voice=.85;
@@ -33,6 +48,10 @@ inline bool checkPhrase() {
     if (options<2 || !p.shiftedBars || std::abs(p.dropAt-12.)>.0001 ||
         p.start!=base.start || p.bassSwap!=base.bassSwap || !p.tempoRamp) return false;
     const auto winner=p;
+    p=base;
+    if (!phrase::select(p,{},a,b,1,winner.cue) || p.cue!=winner.cue) return false;
+    p=base;
+    if (phrase::select(p,{},a,b,1,winner.cue+.4) || p.cue!=base.cue) return false;
     p=base;
     if (phrase::select(p,hint(14.),a,b,0)!=options || p.cue!=winner.cue) return false;
     p=base;

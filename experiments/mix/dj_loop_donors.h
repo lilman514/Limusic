@@ -9,10 +9,25 @@ inline int frame(double t) { return int(std::lround(t*rate)); }
 struct Grid {
     const Blend &p;
     double pivot;
+    double origin=0., nativeLeft=0., nativeRight=0.;
+
+    double leftStep() const { return nativeLeft>0. ? nativeLeft : p.leftSpan/p.beats; }
+    double rightStep() const { return nativeRight>0. ? nativeRight : p.rightSpan/p.beats; }
+    double leftTime(int relative) const {
+        return origin+(pivot+relative)*leftStep();
+    }
+    double entry() const { return p.cue+p.duration-p.rightSpan+origin+pivot*rightStep(); }
     double at(int relativeBeats) const {
         const double k=pivot+relativeBeats;
-        if (k<0) return k*p.leftSpan/p.beats;
-        return k<=p.beats ? tempo::beatTime(p,k) : p.duration+(k-p.beats)*p.rightSpan/p.beats;
+        if (nativeLeft>0.) {
+            // The pickup and material outside the stretched window run at native speed.
+            if (k<0) return leftTime(relativeBeats);
+            const double right=origin+k*rightStep();
+            if (right>p.rightSpan) return p.duration+right-p.rightSpan;
+            return origin+k*60./p.bpm;
+        }
+        if (k<0) return k*leftStep();
+        return k<=p.beats ? tempo::beatTime(p,k) : p.duration+(k-p.beats)*rightStep();
     }
 };
 
@@ -25,13 +40,14 @@ struct Donors {
     Window kit,music;
     int options=0;
     double gain=0.;
+    bool safeBase=true;
 };
 
 // A gap can hide a usable phrase just before the last few bars.
 // Keep the most recent complete cycle as the fallback when possible.
-inline Window donor(const Edge &a,const Grid &g,int limit,int beats,int room) {
+inline Window donor(const Edge &a,const Grid &g,int limit,int beats,int room,int maxCycle=64) {
     const auto &p=g.p;
-    const double period=p.leftSpan/p.beats, pivot=p.start+g.pivot*period;
+    const double period=g.leftStep(), pivot=p.start+g.leftTime(0);
     Window best;
     int span=0;
     for (int k=4;k<=limit;k+=4) {
@@ -44,7 +60,7 @@ inline Window donor(const Edge &a,const Grid &g,int limit,int beats,int room) {
             continue;
         }
         span+=4;
-        if (!(span&(span-1)) && 8*span>=beats) best={span,k-span};
+        if (span<=maxCycle && !(span&(span-1)) && 8*span>=beats) best={span,k-span};
     }
     return best;
 }
@@ -101,14 +117,14 @@ struct Bar {
 
 inline std::vector<Bar> sourceBars(const Grid &g,int history,int limit,const Audio &kit,
                                    const Audio &music,const Audio &voice,const Edge &a,const Overlap &o) {
-    const double period=g.p.leftSpan/g.p.beats;
+    const double period=g.leftStep();
     std::vector<Bar> bars;
     for (int k=limit;k>=4;k-=4) {
         Bar s;
         s.begin=history+frame(g.at(-k));
         s.end=history+frame(g.at(4-k));
         if (s.begin<0 || s.end+rate/100>int(std::min({kit.size(),music.size(),voice.size()}))) continue;
-        const double t=(g.pivot-k)*period;
+        const double t=g.leftTime(-k);
         const auto support=entry::support(a,g.p.start+t,period);
         s.kit=describe(kit,voice,s.begin,s.end);
         s.music=describe(music,voice,s.begin,s.end);
@@ -133,12 +149,13 @@ inline std::vector<Bar> sourceBars(const Grid &g,int history,int limit,const Aud
 }
 
 struct Target {
-    Signal kit;
+    Signal kit,backing,foreground;
     std::array<Slice,8> voice{},bass{};
     std::array<double,8> singing{},low{};
 };
 
-inline std::vector<Target> targets(const Grid &g,int beats,const Audio &kit,const Parts &next,LeadFade lead) {
+inline std::vector<Target> targets(const Grid &g,int beats,const Audio &kit,const Parts &next,LeadFade lead,
+                                   const Audio *backing=nullptr,const Audio *mix=nullptr) {
     // Fourfold decimation brings bass fundamentals into the pitch detector's
     // resolved range, two octaves higher with the same pitch classes.
     Audio low(next.bass.size()/4);
@@ -153,6 +170,10 @@ inline std::vector<Target> targets(const Grid &g,int beats,const Audio &kit,cons
         auto &s=result[j/4];
         const int from=frame(g.at(j)), to=frame(g.at(j+4));
         s.kit=describe(kit,next.voice,from,to);
+        if (backing && mix) {
+            s.backing=describe(*backing,next.voice,from,to);
+            s.foreground=describe(*mix,next.voice,from,to);
+        }
         for (int k=0;k<8;++k) {
             const int i=from+(2*k+1)*(to-from)/16;
             const double t=double(i)/rate;
@@ -174,17 +195,34 @@ double consonance(const Slice &x,const Slice &y,Friction friction) {
     return unit(.5+.5*unit(fit)-3.*friction(x,y));
 }
 
+// A riff can be loud on average yet disappear under every other kick.
+// Compare each sixteenth with the backing being replaced and look for
+// gaps under the entering voice, including the wrap back to bar one.
+inline double coverage(const Signal &music,const Target &target) {
+    if (target.foreground.rms<=0.) return 0.;
+    double support=0., worst=1.;
+    for (int i=0;i<16;++i) {
+        const double required=std::max(.25*target.foreground.rms*target.foreground.bins[i],
+                                       target.backing.rms*target.backing.bins[i]);
+        const double actual=music.bins[i]*music.rms;
+        const double fit=(.002+std::min(required,actual))/(.002+std::max(required,actual));
+        support+=fit/16.;
+        worst=std::min(worst,fit);
+    }
+    return .7*support+.3*worst;
+}
+
 template<class Friction>
 Donors chooseDonors(const std::vector<Bar> &bars,const std::vector<Target> &target,
-                    const Audio &kit,const Audio &music,Window base,int limit,Friction friction) {
+                    const Audio &kit,const Audio &music,Window base,int limit,Friction friction,bool nativeKit=false,Window *reserve=nullptr) {
     Donors choice{base,base};
     const int count=int(bars.size()), length=int(target.size());
-    if (count<2 || !length) return choice;
+    if (!count || !length) return {};
     for (const bool drum:{true,false}) {
         const auto &part=drum ? kit : music;
         const auto signal=[&](int k)->const Signal& {return drum ? bars[k].kit : bars[k].music;};
         const auto &prior=signal(count-1);
-        double baseline=-1., best=-1.;
+        double baseline=-1., best=-1., supported=-1.;
         Window pick=base;
         for (int n=1;n<=count && 4*n<=limit;n*=2) {
             if (8*n<length) continue;
@@ -202,7 +240,7 @@ Donors chooseDonors(const std::vector<Bar> &bars,const std::vector<Target> &targ
                     grid+=bars[k].grid;
                     leakage+=unit((s.bleed-.08)/.23);
                 }
-                if (!safe && candidate!=base) continue;
+                if (!safe) continue;
                 const int first=bars[start].begin;
                 const double join=seamFit(part,first,bars.back().end);
                 const double wrap=seamFit(part,first,bars[last].end);
@@ -227,13 +265,30 @@ Donors chooseDonors(const std::vector<Bar> &bars,const std::vector<Target> &targ
                 const double score=continuity+(.17*consistency+.09*grid-.17*leakage)/n+
                     .40*match+.02*bars[start].boundary*bars[start].grid-
                     .032*std::log2(double(length)/n)-.01*offset/count;
+                if (!drum && reserve) {
+                    double minimum=1., average=0.;
+                    for (int j=0;j<length;++j) {
+                        const double fit=coverage(bars[start+j%n].music,target[j]);
+                        minimum=std::min(minimum,fit);
+                        average+=fit/length;
+                    }
+                    const double filled=score+.45*minimum+.35*average;
+                    if (filled>supported) {supported=filled; *reserve=candidate;}
+                }
                 if (candidate==base) baseline=score;
-                if (safe && score>best) {best=score;pick=candidate;}
+                if (score>best) {best=score;pick=candidate;}
             }
         }
-        if (baseline>=0 && best>baseline+.035) {
+        if (best<0. && drum && nativeKit) {
+            choice.kit={};
+            choice.safeBase=false;
+            continue;
+        }
+        if (best<0.) return {};
+        if (baseline<0. || best>baseline+.035) {
             (drum ? choice.kit : choice.music)=pick;
-            choice.gain+=.5*(best-baseline);
+            if (baseline<0.) choice.safeBase=false;
+            else choice.gain+=.5*(best-baseline);
         }
     }
     return choice;

@@ -248,12 +248,13 @@ inline double paired(const Overlap &o,const Faders &faders,const Audio &a,const 
 inline void assess(Overlap &o,const Blend &p,const Edge &x,const Edge &y,const Audio &a,const Audio &b,
                    const Audio &left,const Audio &right,const Audio &kitA,const Audio &music,int begin,
                    const Audio &kitB,double center,double beat,int cue,const Faders *faders=nullptr,
-                   const Audio *phrase=nullptr,int phraseStart=0) {
+                   const Audio *phrase=nullptr,int phraseStart=0,int kitHistory=-1) {
     if (!o.stemMix || beat<=0. || p.duration<=0. || o.leadSwap<0. || o.vocalIn<0.) return;
     const auto release=vocal(a,left,o.leadSwap,beat,false), entry=vocal(b,right,o.vocalIn,beat,true);
     const auto before=groove(b,right,kitB,center,beat,-1);
     const auto next=groove(b,right,kitB,center,beat,1);
-    const auto old=faders ? groove(a,left,kitA,center,beat,-1) :
+    const auto old=kitHistory>=0 ? groove(a,left,kitA,center,beat,-1,-double(kitHistory)/rate) :
+                   faders ? groove(a,left,kitA,center,beat,-1) :
                             groove(a,left,kitA,center,beat,1,double(begin)/rate);
     const auto confirmedA=proof(o.outgoingPhrases,p,release,o.outgoingOrigin,false);
     const auto confirmedB=proof(o.incomingPhrases,p,entry,double(cue)/rate,true);

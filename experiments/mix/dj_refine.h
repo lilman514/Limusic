@@ -183,7 +183,7 @@ Blend search(const Edge &a,const Edge &b,const Blend &base,double length,double 
              int pass,Shape shape) {
     if (b.dropLimit<=0 || a.drums.empty() || b.drums.empty()) return {};
     auto choices=options(anchors(a,true),anchors(b,false),base,length,intensity,shape);
-    const auto bars=barOptions(a,b,base,length,shape);
+    const auto bars=barOptions(a,b,phrase::sharedBars(base),length,shape);
     choices.insert(choices.end(),bars.begin(),bars.end());
     for (auto &v:choices)
         v.score+=phrase::placement(a,b,v.plan,v.where.exit,v.where.entry);

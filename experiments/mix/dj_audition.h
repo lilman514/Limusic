@@ -69,8 +69,11 @@ inline Search select(Blend &p, const QJsonObject &req, const Edge &a, const Edge
     // move the outgoing release or change the tempo to fit the new entrance.
     const int previous=req["sectionRank"].toInt(-1);
     const bool revisit=loop && previous>=0 && (pass<=9 || pass%6==0);
+    // After the first loop, audition a different vocal entry instead of
+    // repeatedly stretching the same intro over a longer section.
+    const bool freshLoop=loop && previous<0 && p.swap && (pass==6 || pass==9);
     if (req.contains("extendSection") && req["remaining"].toDouble(100.)>=6. &&
-        (revisit || (!loop && pass>=4 && pass%3==1))) {
+        (revisit || freshLoop || (!loop && pass>=4 && pass%3==1))) {
         Blend q=p;
         int source=0;
         if (best>=2 && best<pass) {
@@ -78,10 +81,12 @@ inline Search select(Blend &p, const QJsonObject &req, const Edge &a, const Edge
             if (prior.beats>=8 && prior.start>earliest) { q=prior; source=best; }
         }
         const double original=q.cue;
-        const int rank=revisit ? previous : (pass-4)/3;
-        const int count=phrase::select(q,req,a,b,rank);
+        q=phrase::sharedBars(q);
+        const int rank=revisit ? previous : freshLoop ? (pass-6)/3 : (pass-4)/3;
+        const double replay=revisit ? original+req["sectionShift"].toDouble() : -1.;
+        const int count=phrase::select(q,req,a,b,rank,replay);
         const double shift=q.cue-original;
-        if (rank<count && q.start>earliest && (!revisit || (q.swap && source==best &&
+        if (rank<count && q.start>earliest && (!loop || q.swap) && (!revisit || (source==best &&
             std::abs(shift-req["sectionShift"].toDouble())<.0001))) {
             if (loop && q.beats*tempo::fraction(q,q.bassSwap)<7.95)
                 extendSection(q,a,b,earliest,0);

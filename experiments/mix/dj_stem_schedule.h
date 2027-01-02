@@ -35,7 +35,7 @@ struct Power {
 
 struct Profile {
     struct Slice {
-        Power kit, bed;
+        Power kit, bed, voice;
         double time=0., floor=0.;
     };
     static constexpr int reach=12;
@@ -60,9 +60,45 @@ struct Profile {
                     const auto x=a.sample(i), y=b.sample(i);
                     s.kit.add(x[0],y[0]);
                     s.bed.add(x[1],y[1]);
+                    s.voice.add(a.parts.voice[i],b.parts.voice[i]);
                 }
             }
         }
+    }
+
+    // A vocal can carry the other deck through the drum handoff. Count
+    // only sustained lead over audible backing, within the two vocal gates.
+    double leadSupport(const Exchange &swap,const Sustain &span,double center,double beat,
+                       double common,double leave,double enter) const {
+        const bool outgoing=swap.music<center;
+        double heard=0., overlap=0.;
+        int shared=0, longest=0, run=0;
+        for (int i=0;i<count;++i) {
+            const auto &s=bins[i];
+            if (s.time<span.start || s.time>span.finish) continue;
+            const auto g=swap.curve(span,s.time,center,beat,common,0.,0.,true);
+            const double voice=outgoing ? s.voice.a : s.voice.b;
+            const bool exposed=outgoing ? s.time<leave-.05 : s.time>enter+.05;
+            const double backing=outgoing ? s.bed.b*g.right.tone*g.right.tone
+                                          : s.bed.a*g.left.tone*g.left.tone;
+            const double host=outgoing ? s.bed.a+s.kit.a : s.bed.b+s.kit.b;
+            const double other=outgoing ? s.voice.b : s.voice.a;
+            const double rival=outgoing ? s.bed.a*g.left.tone*g.left.tone
+                                        : s.bed.b*g.right.tone*g.right.tone;
+            const double floor=s.floor*3.;
+            if (!exposed || voice<std::max(floor,.055*host) || backing<std::max(floor,.08*voice) ||
+                backing>14.*voice || backing<.12*other || rival>2.5*backing) {
+                run=0;
+                continue;
+            }
+            ++shared;
+            longest=std::max(longest,++run);
+            const double fit=2.*std::sqrt(voice*backing)/(voice+backing);
+            heard+=fit;
+            if (std::abs(s.time-center)<1.5*beat) overlap+=fit;
+        }
+        if (shared<8 || longest<4 || overlap<2.) return 0.;
+        return (heard+.75*overlap)/4.;
     }
 
     // Penalize losing a part, a hole or a surge in the combined backing,

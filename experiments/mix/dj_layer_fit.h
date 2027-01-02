@@ -57,7 +57,12 @@ inline double window(const Edge &a, const Edge &b, const Blend &p, double simila
     if (!std::isfinite(score)) return .5;
     if (confidence < .61 || similarity < .30 || harmony < -.25 || collision > .22*active)
         return std::min(.49,score);
-    return phrase::unit(score);
+    // Break close ties with uninterrupted vocal space. A possible cycle
+    // only helps when the pivot has support on both decks.
+    const double live=phrase::complement(a,b,x,y,da,db,pre,post);
+    const double repeated=p.swap && grid>=.50 && pulse>=.45 && before>=4. ?
+        phrase::loopFit(a,b,x,y,da,db) : 0.;
+    return phrase::unit(score+.055*live+.035*repeated);
 }
 
 inline double estimate(const Edge &a, const Edge &b, const Blend &plan, double similarity, double energy) {

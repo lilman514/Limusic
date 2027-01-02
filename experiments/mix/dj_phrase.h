@@ -99,6 +99,69 @@ inline double compatibility(const Edge &a,const Edge &b,double x,double y,double
     return (.15*common-.50*clash-.42*voice)/weight;
 }
 
+// Reward a continuous line over another deck's clear backing. Alternating
+// fragments get less credit than the same amount of uninterrupted space.
+inline double complement(const Edge &a,const Edge &b,double x,double y,double da,double db,
+                         double before,double after) {
+    double best=0., run[2]{}, occupied=0., length=0.;
+    for (double i=.125-std::min(before,12.);i<std::min(after,8.);i+=.25) {
+        const auto &u=a.at(x+i*da), &v=b.at(y+i*db);
+        const auto room=[](const Slice &lead,const Slice &bed) {
+            const double backing=unit((bed.energy-.18)/.5)*unit((.36-bed.voice)/.26);
+            return backing*unit((lead.voice-.10)/.28);
+        };
+        const double support[2]{room(u,v),room(v,u)};
+        for (int j=0;j<2;++j) {
+            run[j]=support[j]>.06 ? run[j]+.25*support[j] : std::max(0.,run[j]-.35);
+            best=std::max(best,run[j]);
+        }
+        occupied+=.25*std::min(u.voice,v.voice);
+        length+=.25;
+    }
+    return unit(best/4.)-.65*unit(occupied/std::max(1.,length)/.28);
+}
+
+// Compare each possible outgoing cycle with the following incoming line.
+// The separated audio still has to confirm the line, backing and harmony.
+inline double loopFit(const Edge &a,const Edge &b,double x,double y,double da,double db) {
+    double best=0.;
+    for (int n:{4,8,16}) {
+        if (x-n*da<a.first || y+16*db>b.last) continue;
+        double run=0., longest=0., supported=0.;
+        for (int j=0;j<64;++j) {
+            const auto &bed=a.at(x+(.125+.25*(j%(4*n))-n)*da);
+            const auto &lead=b.at(y+(.125+.25*j)*db);
+            const double room=unit((bed.energy-.18)/.5)*unit((.36-bed.voice)/.26);
+            const double support=room*unit((lead.voice-.10)/.28);
+            run=support>.06 ? run+.25*support : std::max(0.,run-.35);
+            longest=std::max(run,longest);
+            supported+=.25*support;
+        }
+        best=std::max(best,.6*unit(longest/4.)+.4*unit(supported/8.));
+    }
+    return best;
+}
+
+// Removing an unwarped pickup exposes the exact shared bars for a new
+// audition. Both source endpoints and the handoff must stay put.
+inline Blend sharedBars(Blend p) {
+    if (!p.layerIntro || p.tempoRamp || p.beats<8 || p.bpm<=0. || !p.swap ||
+        std::abs(p.rightSpan-p.duration)>1./rate) return p;
+    const double prefix=p.duration-p.beats*60./p.bpm;
+    const double left=p.leftSpan-prefix;
+    if (prefix<.001 || left<=0. || p.bassSwap<=prefix || p.bassSwap>=p.duration ||
+        std::abs(std::log(left/(p.duration-prefix)))>.075) return p;
+    p.start+=prefix;
+    p.cue+=prefix;
+    p.duration-=prefix;
+    p.leftSpan=left;
+    p.rightSpan-=prefix;
+    p.bassSwap-=prefix;
+    p.center=p.bassSwap/p.duration;
+    p.layerIntro=false;
+    return p;
+}
+
 // Rank already verified cue pairs as well. These can have different clocks
 // from the opening plan, e.g. after an unmetered intro.
 inline double placement(const Edge &a,const Edge &b,const Blend &p,double x,double y) {
@@ -110,10 +173,11 @@ inline double placement(const Edge &a,const Edge &b,const Blend &p,double x,doub
     const double attack=onset<0. ? 0. : 1.-std::abs(onset-y)/(3.*db);
     const double pre=std::clamp((x-p.start)/da,0.,double(p.beats));
     const double fit=compatibility(a,b,x,y,da,db,pre,p.beats-pre);
-    return .12*attack+.10*recurrence(b,y,db)-.10*unit(crossing)+.18*fit;
+    return .12*attack+.10*recurrence(b,y,db)-.10*unit(crossing)+.18*fit+
+           .27*complement(a,b,x,y,da,db,pre,p.beats-pre);
 }
 
-inline int select(Blend &p,const QJsonObject &req,const Edge &a,const Edge &b,int rank) {
+inline int select(Blend &p,const QJsonObject &req,const Edge &a,const Edge &b,int rank,double replayCue=-1.) {
     if (p.layerIntro || p.prependedBeats || p.beats<8 || p.beats>64 || a.drums.empty() || b.drums.empty() ||
         !(p.bpm>0. && p.duration>0. && p.duration<=30. && p.start>=0. && p.cue>=0. &&
           std::abs(p.duration*p.bpm/60.-p.beats)<.01 && b.dropLimit>0.)) return 0;
@@ -174,14 +238,27 @@ inline int select(Blend &p,const QJsonObject &req,const Edge &a,const Edge &b,in
             downbeat+=.5;
         q.shiftedBars=true;
         if (q.houseGroove) q.houseShiftBars+=n;
-        const double score=.32*match+.35*hold+.12*std::min(one.grid,two.grid)+fit+.065*downbeat+
+        const double space=complement(a,b,x,y,da,db,p.beats*u,p.beats*(1.-u));
+        const double cycle=req["loopBars"].toInt()>0 && !req.contains("sectionRank") ? loopFit(a,b,x,y,da,db) : 0.;
+        const double score=.38*cycle+.24*space+.32*match+.35*hold+.12*std::min(one.grid,two.grid)+fit+.065*downbeat+
             .16*attack+.15*repeat+.08*lift+.07*change-.004*std::abs(n)+support(hints,onset,repeat);
         options.push_back({q,score});
     }
     std::stable_sort(options.begin(),options.end(),[](const Candidate &x,const Candidate &y) {
         return x.score>y.score;
     });
-    if (rank>=0 && rank<int(options.size())) p=options[rank].plan;
+    if (rank>=0 && rank<int(options.size())) {
+        if (replayCue<0.) p=options[rank].plan;
+        else {
+            // Loop and phrase searches rank the same safe entries differently.
+            for (const auto &candidate:options)
+                if (std::abs(candidate.plan.cue-replayCue)<.0001) {
+                    p=candidate.plan;
+                    return int(options.size());
+                }
+            return 0;
+        }
+    }
     return int(options.size());
 }
 } // namespace limusic::phrase

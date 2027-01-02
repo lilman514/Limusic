@@ -19,10 +19,16 @@ std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA
                             const PairFit &pair, const Blend &p, double begin, double end, double center,
                             double beat, double lock, int cue, const Overlap &report, Friction friction, double common=0.) {
     std::vector<Stagger> choices;
-    if (!report.deepMix || !pair.canIsolate || pair.aligned>=.85 || pair.delayed ||
+    if (!report.deepMix || !pair.canIsolate || pair.aligned>=.85 ||
         pair.clash>.62 || pair.rhythm<=.30 || p.beats<8) return choices;
 
-    const int pivot=int(std::round(tempo::fraction(p,center)*p.beats));
+    // A deferred handoff already protects the singer. Keep its low end and
+    // both lead gates fixed even when the new backing can enter earlier.
+    if (pair.delayed && (p.tempoRamp || !(report.phraseFlags&1) || !report.outgoingVoiceMeasured ||
+                         report.leadSwap<center+.5*beat || report.vocalIn<report.leadSwap)) return choices;
+
+    // The unwarped pickup is outside the shared clock.
+    const int pivot=int(std::round(p.layerIntro ? (center-lock)/beat : tempo::fraction(p,center)*p.beats));
     const auto at=[&](int n) {
         return !p.tempoRamp ? center+n*beat :
             center+tempo::beatTime(p,pivot+n)-tempo::beatTime(p,pivot);
@@ -41,6 +47,8 @@ std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA
     const schedule::Profile profile({a,kitA,left},{b,kitB,right},std::clamp(pivot,0,reach),
                                     std::clamp(int(p.beats)-pivot,0,reach),at);
     std::array<std::optional<Timbre>,reach+1> pickups, releases;
+    std::array<std::optional<Stagger>,2> vocal;
+    double bestVocal[2]{};
     for (int length : {4,8,12,16,20,24,28,32}) {
         if (length>p.beats || (sparse && length>8)) break;
         Treatment method{Method::Exchange,"stem_exchange",double(length)};
@@ -52,6 +60,41 @@ std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA
             if (pivot+n<=p.beats && at(n)<=span.finish-.55*beat) after=n;
         }
         if (!before || !after) continue;
+        // Let a sustained vocal take the place of the outgoing kit or riff.
+        // Keep one kit with its own sub and move only the backing around it.
+        if (!sparse && length>=8 && span.compatibility>=.60 && span.color>=.45 &&
+            report.leadSwap>=0. && report.vocalIn>=0. && report.phraseFlags) {
+            for (int side : {0,1}) {
+                if (pair.delayed && side) continue;
+                const int room=side ? after : before;
+                for (int n=2;n<=room;++n) {
+                    auto &probe=side ? releases[n] : pickups[n];
+                    if (!probe) {
+                        if (side) probe.emplace(a,kitA,left,center,at(n));
+                        else probe.emplace(b,kitB,right,at(-n),center);
+                    }
+                    const double support=probe->bed/(side ? out.bed : in.bed);
+                    if (support<.48 || support>2.1) continue;
+                    for (double pad : {.16,.42,.68}) {
+                        Exchange swap;
+                        swap.affinity=affinity;
+                        swap.drums=center;
+                        swap.music=at(side ? n : -n);
+                        swap.carryBacking=true;
+                        swap.musicSupport=pad;
+                        const double heard=profile.leadSupport(swap,span,center,beat,common,
+                                                               report.leadSwap,report.vocalIn);
+                        if (heard<=0.) continue;
+                        const double score=heard/(1.+profile.cost(swap,span,center,beat,common));
+                        if (score>bestVocal[side]) {
+                            bestVocal[side]=score;
+                            vocal[side]=Stagger{method,swap,span};
+                        }
+                    }
+                }
+            }
+        }
+        if (pair.delayed) continue;
         const int lead=before-round%before;
         const int tail=after-(round/before+round%after)%after;
         for (bool kitFirst : {true,false}) {
@@ -104,6 +147,7 @@ std::vector<Stagger> staggered(const Audio &a, const Audio &b, const Audio &kitA
             if (i==0 || i==int(order.size())-1 || i==int(order.size()/2))
                 selected.push_back(order[i]);
     }
+    for (const auto &s:vocal) if (s) selected.push_back(*s);
     return selected;
 }
 
@@ -116,7 +160,7 @@ inline std::vector<Stagger> backingOptions(std::vector<Stagger> stages) {
         for (int i=count-1;i>=0;--i) {
             auto next=stages[i];
             auto &swap=next.swap;
-            if ((swap.drums<swap.music)!=first || next.method.beats<8 ||
+            if (swap.carryBacking || (swap.drums<swap.music)!=first || next.method.beats<8 ||
                 swap.affinity<.68 || next.span.compatibility<.58) continue;
             swap.carryBacking=true;
             swap.musicSupport=.62+.26*next.span.color;
@@ -135,7 +179,8 @@ std::vector<Stagger> phraseStages(std::vector<Stagger> choices,
         const Parts &first,const Parts &second,const Edge &x,const Edge &y,
         const PairFit &pair,const Blend &p,double begin,double end,double center,
         double beat,double lock,int cue,const Overlap &o,Friction friction) {
-    if (!o.deepMix || !pair.canIsolate || pair.delayed || pair.aligned>.85) return choices;
+    if (pair.delayed) return {};
+    if (!o.deepMix || !pair.canIsolate || pair.aligned>.85) return choices;
     for (const auto &m:treatments) {
         if (m.method!=Method::Exchange || m.arrangement!=Arrangement::Standard ||
             m.beats<8 || !pair.allows(m,0.) || (m.beats>16 && m.beats!=24 && m.beats!=p.beats)) continue;

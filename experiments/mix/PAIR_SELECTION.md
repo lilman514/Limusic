@@ -21,9 +21,9 @@ The musical question is **which section of this next track can share the floor w
 ## How Limusic applies this
 
 1. Keep the seed and its filters. Ask for recommendations related to the latest confirmed song. Check the recording lengths, beat grids and available exit and entrance windows.
-2. Estimate room on both sides of the intended bass change. Compare the two vocal roles, harmonic and drum compatibility, energy after the change and likely vocal overlap. This is a forecast.
+2. Estimate room on both sides of the intended bass change. Compare the two vocal roles, harmonic and drum compatibility, energy after the change and likely vocal overlap. Continuous space for one vocal over the other backing and a possible repeating instrumental can break a close tie. This is a forecast.
 3. When time, alternatives and the optional local model permit, try the two highest-ranked transitions against a quick version of each. The renderer can introduce backing before moving the bass, upper drums and voice separately. It measures the sum and reserves a little headroom for peaks. A successful separation alone earns no reward. If the first attempt is weak, the same time budget allows an alternate phrase after both finalists get a turn.
-4. Keep playback moving if the model is unavailable or an audition runs out of time. The player can refine its cue later. Only the playback decision establishes which arrangement actually plays.
+4. Keep playback moving if the model is unavailable or an audition runs out of time. The player can refine its cue later. It checks earlier instrumental bars, can keep the incoming drums and bass together and tries another vocal entry for longer loops. A loop must have at least eight beats of sustained overlap, pass the harmony and level checks and improve on the current transition. Only the playback decision establishes which arrangement actually plays.
 5. Keep up to eight upcoming songs visible. While the buffer is full, compare up to two fresh candidates with up to six cached alternatives per background round. Retain a private candidate and recheck it when space opens. Pausing, freezing the set or exhausting local material can stop the search.
 
 ## Listening test

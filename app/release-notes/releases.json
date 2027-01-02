@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.2.4",
+    "date": "2027-01-02",
+    "title": "More room for vocals in Auto Mix",
+    "sections": [
+      {
+        "title": "Instrumental loops and stem exchanges",
+        "items": [
+          "Auto Mix looks for a clear stretch of backing in one song that can carry a vocal from the other.",
+          "With local AI stems installed, the mixer checks earlier instrumental bars and alternate vocal entries. It can keep the next song’s drums and bass together while the previous backing repeats.",
+          "The current transition stays in place when an alternative cuts a vocal short, loses the beat or fails the sound checks."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.2.3",
     "date": "2027-01-02",
     "title": "Auto Mix keeps looking ahead",

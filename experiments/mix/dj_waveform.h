@@ -124,7 +124,7 @@ double adjust(Overlap &report, Exchange &swap, const Sustain &span, double cente
 }
 
 inline double loopFader(const Audio &repeat,const Audio &incoming,int begin,double &cue,double beat,
-                        bool drum,Overlap &report) {
+                        bool drum,Overlap &report,double share=0.) {
     // For the backing only the beginning of the fade can move. The final
     // downbeat must land on the native incoming recording at full level.
     const auto move=search(cue+(drum ? 0. : beat),1.12*beat,.30*beat,begin,
@@ -132,7 +132,7 @@ inline double loopFader(const Audio &repeat,const Audio &incoming,int begin,doub
         [&](int i) {return std::pair{repeat[i-begin],incoming[i]};},
         [&](double t,double delta) {
             const double x=drum ? .5+(t-cue-delta)/(1.5*beat) : (t-cue-delta)/(2.*beat-delta);
-            const double angle=ease(x)*std::numbers::pi/2.;
+            const double angle=std::lerp(share,1.,ease(x))*std::numbers::pi/2.;
             return std::pair{std::cos(angle),std::sin(angle)};
         },report.timingChecks);
     cue+=move.seconds;

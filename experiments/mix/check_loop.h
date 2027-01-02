@@ -19,6 +19,24 @@ inline bool checkDonors() {
     for (int k=0;k<4;++k) a.drums.push_back({4.+.5*k,{.35,.12,.1},.55});
     if (loop::donor(a,clock,8,16,0)!=loop::Window{4,4} || loop::donor(a,clock,8,64,0).beats) return false;
 
+    {
+        Audio donor(2*rate,{.06f,-.06f}), bed(3*rate,{.11f,-.11f});
+        loop::matchPart(donor,bed,rate,.5);
+        if (donor[0].left!=.06f || donor[rate].left<.07f || donor[rate].left>.08f ||
+            donor[rate].left!=-donor[rate].right) return false;
+        if (loop::backingShare(donor,bed,rate,.5,2.)<.4 ||
+            loop::backingShare(bed,bed,rate,.5,0.)>0.) return false;
+        Audio quiet(2*rate);
+        if (loop::backingShare(donor,quiet,0,.5,2.)>0.) return false;
+    }
+
+    {
+        Audio part(8*rate,{.07f,.07f}), quiet(8*rate);
+        if (loop::kitMatch(clock,part,0,part,quiet,true)<.99 ||
+            loop::kitMatch(clock,part,0,part,quiet,false)>0. ||
+            loop::kitMatch(clock,part,0,quiet,part,false)>0.) return false;
+    }
+
     // A low bass fundamental still needs to inform the accompaniment choice.
     layers::Parts probes;
     probes.voice.resize(7*rate);
@@ -51,10 +69,30 @@ inline bool checkDonors() {
         for (auto &v:b.voice) {v.tonal=1.;v.chroma[0]=1.;}
         b.bass=b.voice;
     }
+    {
+        auto target=next.front();
+        target.foreground=target.backing=bars.front().music;
+        auto hole=target.backing;
+        hole.bins[0]=0.;
+        if (loop::coverage(hole,target)>=loop::coverage(target.backing,target)) return false;
+    }
     const auto select=[&] {
         const auto conflict=[](const Slice &x,const Slice &y){return x.chroma[1]*y.chroma[0];};
         return loop::chooseDonors(bars,next,part,part,{8,0},8,conflict);
     };
+    {
+        // Two harmonically equivalent donors. Only the earlier bar has
+        // accompaniment across the whole incoming phrase.
+        auto options=bars;
+        auto goals=next;
+        for (auto &s:options) s.music.bins.fill(.25);
+        for (auto &t:goals) t.foreground=t.backing=options[0].music;
+        options[1].music.bins[13]=0.;
+        loop::Window reserve;
+        const auto preferred=loop::chooseDonors(options,goals,part,part,{8,0},8,
+            [](const Slice &,const Slice &){return 0.;},false,&reserve);
+        if (reserve!=loop::Window{4,4} || preferred.music!=loop::Window{8,0}) return false;
+    }
     bars[0].boundary=1.;
     if (select().gain!=0.) return false;
     for (bool vocal:{true,false}) {
@@ -64,19 +102,73 @@ inline bool checkDonors() {
             d.options!=6 || d.gain!=select().gain) return false;
     }
     bars[0].music.bleed=.5;
-    if (select().music!=loop::Window{8,0}) return false;
+    if (select().safeBase || select().music!=loop::Window{4,0}) return false;
+    bars[1].music.bleed=.5;
+    if (select().music.beats) return false;
+    bars[1].music.bleed=0.;
     bars[0].music.bleed=0.;
     bars[0].kit.bins[0]=0.;
     bars[0].kit.bins[8]=1.;
     const auto swap=select();
     if (swap.kit!=loop::Window{4,0} || swap.music!=loop::Window{4,4}) return false;
+    for (auto &s:bars) s.kit.bleed=.8;
+    const auto backing=loop::chooseDonors(bars,next,part,part,{8,0},8,
+        [](const Slice &,const Slice &){return 0.;},true);
+    if (select().music.beats || backing.kit.beats || !backing.music.beats || backing.safeBase) return false;
     for (int i=0;i<rate/100;++i) part[i]={-.08f,.02f};
     if (loop::seamFit(part,0,rate)>1.e-6 || loop::seamFit(part,rate,2*rate)<.999) return false;
     std::fill(part.begin(),part.end(),Stereo{});
     return loop::seamFit(part,0,rate)==.5;
 }
 
+inline bool checkLoopClock() {
+    using namespace limusic;
+    namespace loop=limusic::layers::loop;
+    Blend p;
+    p.start=16.;
+    p.bpm=120.;
+    p.duration=p.rightSpan=5.25;
+    p.leftSpan=5.41;
+    p.beats=8;
+    p.layerIntro=true;
+    p.bassSwap=3.25;
+    Edge a,b;
+    a.period=.52;
+    b.period=.50;
+    const auto same=[](double x,double y) {return std::abs(x-y)<.00001;};
+    auto grid=[&] {return loop::clockFor(p,a,b,p.bassSwap);};
+    const auto g=grid();
+    if (!loop::reliable(g,3.25) || !same(g.leftTime(0),3.33) || !same(g.entry(),3.25) ||
+        !same(g.at(-4),1.25) || !same(g.at(-8),-.83) || !same(g.at(8),7.25)) return false;
+    if (loop::donorReach(g,8,rate)!=8 || loop::donorReach(g,8,8*rate)!=16) return false;
+    b.last=16.;
+    for (int i=0;i<8;++i) {
+        a.drums.push_back({p.start+g.leftTime(i-8),{.25,0,0},.5});
+        b.drums.push_back({g.entry()+i*.5,{.3,0,0},.5});
+    }
+    if (!loop::sharedPulse(g,a,b)) return false;
+    for (auto &d:b.drums) d.time+=.12;
+    if (loop::sharedPulse(g,a,b)) return false;
+    p.rightSpan+=.1;
+    if (loop::reliable(grid(),p.bassSwap)) return false;
+    p.layerIntro=false;
+    p.bpm=60./.51;
+    b.anchor=.12;
+    p.leftSpan=.12+7*.52+.24;
+    p.rightSpan=.12+7*.50+.24;
+    p.duration=.12+7*.51+.24;
+    p.cue=.33;
+    b.anchor=.12+p.cue+p.duration-p.rightSpan;
+    p.bassSwap=.12+4*.51;
+    if (!loop::reliable(grid(),p.bassSwap) || !same(grid().at(-4),.12) ||
+        !same(grid().at(8),p.duration+5*.50-.24)) return false;
+    p.bassSwap+=.025;
+    if (loop::reliable(grid(),p.bassSwap)) return false;
+    return true;
+}
+
 inline bool checkLoop() {
+    if (!checkLoopClock()) return false;
     if (!checkDonors() || !checkStructure() || !checkLanding()) return false;
     using namespace limusic;
     namespace loop=limusic::layers::loop;

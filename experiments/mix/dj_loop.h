@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 #include "dj_layers.h"
-#include "dj_loop_donors.h"
+#include "dj_loop_grid.h"
+#include "dj_loop_balance.h"
 #include <stdexcept>
 
 namespace limusic::layers::loop {
@@ -159,9 +160,8 @@ inline int sectionLength(const Grid &g,int bars,int available) {
 }
 
 inline bool steady(const Edge &b,const Grid &g,int beats) {
-    const auto &p=g.p;
-    const double period=p.rightSpan/p.beats;
-    const double start=p.cue+p.duration-p.rightSpan+g.pivot*period;
+    const double period=g.rightStep();
+    const double start=g.entry();
     const auto base=entry::support(b,start,period);
     int weak=0;
     for (int n=0;n<beats;n+=4) {
@@ -183,7 +183,7 @@ inline int supportedLength(const Edge &a,const Edge &b,const Grid &g,int bars,in
         const double resume=double(drop::resumeFrame(g.p,size))/rate;
         const auto check=drop::landing(a,b,g.p,resume);
         if (check.sustain>=0. && check.sustain<.50) continue;
-        if (resume+8*g.p.rightSpan/g.p.beats<=b.slices.size()/8.) return n;
+        if (resume+8*g.rightStep()<=b.slices.size()/8.) return n;
     }
     return 0;
 }
@@ -192,12 +192,11 @@ template<class Friction,class Fit>
 Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,const Edge &y,
              const Blend &p,int cue,double center,Overlap &o,Friction friction,Fit fit) {
     const double beat=60./p.bpm;
-    const double pivot=p.beats*tempo::fraction(p,center);
-    const Grid g{p,std::round(pivot)};
+    const auto g=clockFor(p,x,y,center);
     const double similarity=drums::similarity(x,y,p);
-    if (!o.deepMix || o.budgetMs<6000 || p.layerIntro || !p.swap || beat<.28 || beat>.8 ||
-        std::min(x.certainty,y.certainty)<.61 || similarity<.40 || g.pivot<4 ||
-        std::abs(g.at(0)-center)>.006 || g.pivot>=p.beats)
+    if (!o.deepMix || o.budgetMs<6000 || !p.swap || beat<.28 || beat>.8 ||
+        std::min(x.certainty,y.certainty)<.61 || !reliable(g,center) ||
+        (similarity<.49 && !sharedPulse(g,x,y)))
         throw std::runtime_error("No reliable instrumental loop grid");
     const int original=int(a.size()), next=cue+frame(p.rightSpan), old=frame(p.start)+frame(p.leftSpan);
     const int beats=supportedLength(x,y,g,o.loopBars,original+int(dst.size())-next-rate/2);
@@ -209,9 +208,11 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
     a.resize(size);
     b.insert(b.end(),dst.begin()+next,dst.begin()+next+size-original);
     const int maxCycle=beats<4*o.loopBars ? std::max(4,beats/2) : beats;
-    const auto base=donor(x,g,maxCycle,beats,30*rate-original-tail);
+    const auto room=30*rate-original-tail;
+    const int reach=donorReach(g,maxCycle,room);
+    const auto base=donor(x,g,reach,beats,room,maxCycle);
     if (!base.beats) throw std::runtime_error("No stable instrumental phrase");
-    const int history=std::max(0,-frame(g.at(-base.beats-base.offset)));
+    const int history=std::max(0,-frame(g.at(-reach)));
     const int start=frame(p.start);
     if (history>start) throw std::runtime_error("Incomplete instrumental history");
     Audio prior(src.begin()+start-history,src.begin()+start);
@@ -228,11 +229,11 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
     const auto &key=StemMemo::current().key;
     const bool retime=o.retime.drums>=0.;
     if (retime && (key.isEmpty() || memo.key!=key || memo.beats!=beats ||
-                   !o.retime.matches(g.at(beats/2),finish)))
+                   !o.retime.matches(g.at(memo.choice.kit.beats ? beats/2 : 0),finish)))
         throw std::runtime_error("Loop donor window changed");
     const Bed left(prior,first);
     std::vector<Bar> available;
-    if (!retime) available=sourceBars(g,history,maxCycle,left.kit,left.music,first.voice,x,o);
+    if (!retime) available=sourceBars(g,history,reach,left.kit,left.music,first.voice,x,o);
     first.voice.erase(first.voice.begin(),first.voice.begin()+history);
     first.voice.resize(size);
     b.resize(size);
@@ -265,31 +266,51 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
         [&](const auto &line){return line.clear() && line.onset()<o.leadSwap;});
 
     const Bed right(b,second);
+    const auto nativeKit=[&] {
+        for (int j=0;j<beats;j+=4)
+            if (leadRms(right.kit,g.at(j),g.at(j+4))<.018) return false;
+        return true;
+    }();
+    Window reserve;
     Donors selected{base,base};
     if (retime) selected=memo.choice;
-    else if (available.size()>1)
-        selected=chooseDonors(available,targets(g,beats,right.kit,second,lead),left.kit,left.music,
-                              base,maxCycle,friction);
+    else if (int(available.size())*4==reach)
+        selected=chooseDonors(available,targets(g,beats,right.kit,second,lead,&right.music,&b),
+                              left.kit,left.music,base,maxCycle,friction,nativeKit,&reserve);
+    else throw std::runtime_error("Incomplete instrumental bars");
+    if ((!selected.kit.beats && !nativeKit) || !selected.music.beats)
+        throw std::runtime_error("No clean drum and backing combination");
     const auto audition=[&](const Donors &choice) {
-        const auto kit=repeat(left.kit,g,choice.kit.beats,beats,fit,history,choice.kit.offset);
-        const auto music=repeat(left.music,g,choice.music.beats,beats,fit,history,choice.music.offset);
+        const bool newKit=!choice.kit.beats;
+        auto kit=newKit ? Audio(stop-begin) :
+            repeat(left.kit,g,choice.kit.beats,beats,fit,history,choice.kit.offset);
+        auto music=repeat(left.music,g,choice.music.beats,beats,fit,history,choice.music.offset);
         for (int j=0;j<beats;j+=4) {
             const double start=g.at(j)-g.at(0), end=g.at(j+4)-g.at(0);
-            if (leadRms(kit,start,end)<.012 || leadRms(music,start,end)<.010)
+            if ((!newKit && leadRms(kit,start,end)<.012) || leadRms(music,start,end)<.010)
                 throw std::runtime_error("Thin instrumental bar");
         }
-        double drumsAt=g.at(beats/2), musicStart=finish-2.*beat;
+        if (!newKit) matchPart(kit,right.kit,begin,beat);
+        matchPart(music,right.music,begin,beat);
+        const double share=backingShare(music,right.music,begin,beat,lead.finish-center);
+        double drumsAt=g.at(newKit ? 0 : beats/2), musicStart=finish-2.*beat;
         const double musicAt=finish;
         double timingGain=0.;
         if (o.retime.matches(drumsAt,musicAt)) {
-            const double kitGain=waveform::loopFader(kit,right.kit,begin,drumsAt,beat,true,o);
-            const double bedGain=waveform::loopFader(music,right.music,begin,musicStart,beat,false,o);
+            const double kitGain=newKit ? 0. : waveform::loopFader(kit,right.kit,begin,drumsAt,beat,true,o);
+            const double bedGain=waveform::loopFader(music,right.music,begin,musicStart,beat,false,o,share);
             timingGain=std::max(kitGain,bedGain);
         }
+        const auto toneAngle=[&](double t) {
+            const double early=share*ease((t-center)/beat);
+            return std::lerp(early,1.,ease((t-musicStart)/(musicAt-musicStart)))*std::numbers::pi/2;
+        };
         Audio u(size),v(size),backing(size),voice=second.voice;
         for (int i=begin;i<stop;++i) {
             const auto low=upper(b[i],second.voice[i],right.kit[i],right.music[i]);
-            backing[i]=combine(music[i-begin],1.,low,1.);
+            const double angle=toneAngle(double(i)/rate);
+            const auto bed=combine(music[i-begin],std::cos(angle),right.music[i],std::sin(angle));
+            backing[i]=combine(bed,1.,low,1.);
         }
         const int shift=tuneLine(voice,backing,singer,std::max(from,lead.finish),musicAt-beat,
                                  o.budgetMs-o.stemMs-800,friction);
@@ -298,8 +319,8 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
             if (t<.1) return {{1,1,1,1},{0,0,0,0},0};
             if (t*rate>=stop) return {{0,0,0,0},{1,1,1,1},0};
             const double sub=ease(1.+(t-g.at(0))/.038)*std::numbers::pi/2;
-            const double drum=ease(.5+(t-drumsAt)/(1.5*beat))*std::numbers::pi/2;
-            const double tone=ease((t-musicStart)/(musicAt-musicStart))*std::numbers::pi/2;
+            const double drum=newKit ? sub : ease(.5+(t-drumsAt)/(1.5*beat))*std::numbers::pi/2;
+            const double tone=toneAngle(t);
             return {{std::cos(drum),std::cos(tone),std::cos(sub),release.fall(t)},
                     {std::sin(drum),std::sin(tone),std::sin(sub),lead.gain(t)},0};
         };
@@ -316,7 +337,12 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
             u[i]=combine(top,1.,combine(oldLow,f.left.bass,first.voice[i],f.left.lead),1.);
             v[i]=combine(bottom,1.,combine(newLow,f.right.bass,voice[i],f.right.lead),1.);
         }
-        Sustain sustain{center,finish,similarity,.5};
+        double rhythm=similarity;
+        if (rhythm<.49) {
+            rhythm=kitMatch(g,left.kit,history,right.kit,kit,newKit);
+            if (rhythm<.65) throw std::runtime_error("Isolated drum patterns differ");
+        }
+        Sustain sustain{center,finish,rhythm,.5};
         if (!sustain.compatible(u,v,beat,friction) || sustain.compatibility<.65) throw std::runtime_error("Loop harmony conflict");
         Meter meter;
         DeckDiagram diagram;
@@ -341,6 +367,7 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
         }
         smoothLeadBalance(levels,release.start,release.finish,&Balance::a);
         smoothLeadBalance(levels,lead.start,lead.finish,&Balance::b);
+        reserveHeadroom(levels,u,v,limitFrom,finish,[](double){return 1.;});
         for (int base=0;base<size;base+=step) {
             const auto previous=levels[base/step], gain=levels[base/step+1];
             for (int i=base;i<std::min(base+step,size);++i) {
@@ -364,7 +391,7 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
                          center,beat,excess,center,finish);
         if (trial.level>.25 || trial.bass>.23) throw std::runtime_error("Loop energy mismatch");
         if (trial.stress>.045) throw std::runtime_error("Loop peak overload");
-        if (together.total*.1<(finish-center)*.52 || together.longest*.1<3.5*beat)
+        if (together.total*.1<(finish-center)*.52 || together.longest*.1+.1<8*beat || together.run(beat)<8)
             throw std::runtime_error("Insufficient audible overlap");
         trial.total=o.total=meter.total*.1;
         trial.longest=o.longest=meter.longest*.1;
@@ -399,7 +426,8 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
         o.stemMix=true;
         o.stemAffinity=sustain.compatibility;
         o.exchange=center;
-        structure::assess(o,p,x,y,a,b,first.voice,voice,kit,music,begin,right.kit,center,beat,cue);
+        structure::assess(o,p,x,y,a,b,first.voice,voice,newKit ? left.kit : kit,music,begin,
+                          right.kit,center,beat,cue,nullptr,nullptr,0,newKit ? history : -1);
         o.audibleAt=std::min(center-.038,lead.start);
         o.trials={trial};
         o.winner=0;
@@ -409,13 +437,24 @@ Audio render(Audio &a,Audio &b,const Audio &src,const Audio &dst,const Edge &x,c
         if (!retime) memo={key,beats,shift,choice};
         return output;
     };
-    if (!retime && selected.gain>0.) {
-        try { return audition(selected); }
+    if (retime) return audition(selected);
+    std::vector<Donors> attempts{selected};
+    // Try the next rhythm section intact if a repeated kit leaves a gap.
+    if (nativeKit && selected.kit.beats) {
+        auto backing=selected;
+        backing.kit={};
+        attempts.push_back(backing);
+    }
+    if (reserve.beats && reserve!=selected.music)
+        attempts.push_back({selected.kit,reserve,selected.options});
+    if (selected.safeBase && selected.gain>0. && (selected.kit!=base || reserve!=base))
+        attempts.push_back({base,base,selected.options});
+    for (int i=0;i+1<int(attempts.size());++i) {
+        try { return audition(attempts[i]); }
         catch (const std::runtime_error &) {
-            // The estimated donor may fail after time fitting, summing or limiting.
-            selected={base,base,selected.options};
+            // The final waveform can expose a weak donor or a clashing lead.
         }
     }
-    return audition(selected);
+    return audition(attempts.back());
 }
 } // namespace limusic::layers::loop
